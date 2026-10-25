@@ -1,0 +1,30 @@
+[package]
+name = "telerent"
+description = "Permissionless NFT rental factory with permanent vaults"
+version = "0.1.0"
+
+[toolchain]
+acton = "1.2.1"
+
+[contracts.RentalFactory]
+src = "src/RentalFactory.tolk"
+
+[contracts.RentalVault]
+src = "src/RentalVault.tolk"
+
+[contracts.RentalLease]
+src = "src/RentalLease.tolk"
+
+[wrappers.tolk]
+output-dir = "wrappers"
+
+[import-mappings]
+acton = ".acton"
+contracts = "src"
+wrappers = "wrappers"
+
+[fmt]
+width = 100
+
+[test.fuzz]
+runs = 16

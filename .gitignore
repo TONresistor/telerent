@@ -1,0 +1,14 @@
+.acton/
+build/
+gen/
+wallets.toml
+.env
+test-results/
+
+.env.*
+.DS_Store
+AGENTS.md
+AGENT.md
+node_modules/
+.local/
+*.cookies
