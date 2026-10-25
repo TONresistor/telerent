@@ -1,0 +1,105 @@
+name: Contracts
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      mutations:
+        description: Mutation target
+        type: choice
+        default: none
+        options:
+          - none
+          - RentalFactory
+          - RentalVault
+          - RentalLease
+          - all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORK_BLOCK: '100413906'
+  FUZZ_SEED: '20261023'
+  RAYON_NUM_THREADS: '1'
+
+jobs:
+  contracts:
+    defaults:
+      run:
+        working-directory: contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.mutations != 'none' && 90 || 15 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+
+      - name: Setup Acton
+        uses: ton-blockchain/setup-acton@0f9f436843d740466cae2d7411ff59072dde942e
+        with:
+          working-directory: contracts
+
+      - name: Prepare SDK
+        run: acton init --stdlib-only
+
+      - name: Build
+        run: acton build
+
+      - name: Format
+        run: acton fmt --check
+
+      - name: Lint
+        run: acton check --output-format github
+
+      - name: Test mainnet fork
+        run: >-
+          acton test tests --fork-net mainnet --fork-block-number "$FORK_BLOCK"
+          --fuzz-seed "$FUZZ_SEED" --no-studio-reporting
+          --reporter console,junit --junit-path build/reports/tests
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Fragment connector
+        working-directory: fragment
+        run: |
+          npm ci --ignore-scripts
+          npm test
+
+      - name: Mutations
+        if: github.event_name == 'workflow_dispatch' && inputs.mutations != 'none'
+        env:
+          MUTATION_TARGET: ${{ inputs.mutations }}
+        run: |
+          case "$MUTATION_TARGET" in
+            all) contracts=(RentalFactory RentalVault RentalLease) ;;
+            RentalFactory|RentalVault|RentalLease) contracts=("$MUTATION_TARGET") ;;
+            *) exit 1 ;;
+          esac
+          for contract in "${contracts[@]}"; do
+            acton test tests --fork-net mainnet --fork-block-number "$FORK_BLOCK" \
+              --fuzz-seed "$FUZZ_SEED" --no-studio-reporting \
+              --mutate --mutate-contract "$contract" --mutation-workers 1 \
+              --mutation-levels critical,major,minor --mutation-timeout 120 --fail-fast
+          done
+
+      - name: Reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: acton-reports-${{ github.run_attempt }}
+          path: |
+            contracts/build/reports/tests/
+            contracts/build/mutation-sessions/
+          if-no-files-found: ignore
+          retention-days: 7
