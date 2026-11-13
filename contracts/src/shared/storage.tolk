@@ -21,6 +21,7 @@ struct ListingPolicy {
 
 struct FactoryConfig {
     refundAddress: address
+    protocolFeeRelay: address
     networkId: int32
     version: uint32
     vaultCode: cell
@@ -28,9 +29,15 @@ struct FactoryConfig {
 }
 
 struct VaultConfig {
+    protocolFeeRelay: address
     networkId: int32
     version: uint32
     leaseCode: cell
+}
+
+struct ProtocolFeeRelayStorage {
+    admin: address
+    recipient: address
 }
 
 struct VaultIdentity {
@@ -174,6 +181,11 @@ struct VaultMoney {
     ownerDue: coins = 0
     totalRefunds: coins = 0
     refunds: map<address, coins> = []
+}
+
+struct ProtocolFeeInfo {
+    relay: address
+    rateBps: uint16
 }
 
 struct (0x01) VaultState {

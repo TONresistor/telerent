@@ -1,6 +1,17 @@
 import "standard-messages"
 import "storage"
 
+struct (0x52450001) ForwardProtocolFee {
+    amount: coins
+    refundTo: address
+}
+
+struct (0x52450002) SetProtocolFeeRecipient {
+    recipient: address
+}
+
+type ProtocolFeeRelayMessages = ForwardProtocolFee | SetProtocolFeeRecipient
+
 struct (0x52460001) CreateVault {
     queryId: uint64
     validUntil: uint32

@@ -7,6 +7,15 @@ const P_RESERVE = grams("0.05")
 const P_START_TIMEOUT = 120
 const P_PROTOCOL_VERSION = 1
 const P_RECOVERY_MINIMUM = grams("0.1")
+const P_PROTOCOL_FEE_BPS = 200
+
+fun protocolFee(price: coins): coins {
+    return mulDivFloor(price, P_PROTOCOL_FEE_BPS, P_BPS_SCALE) as coins;
+}
+
+fun VaultMoney.liabilities(self): coins {
+    return self.lockedRent + self.ownerDue + self.totalRefunds;
+}
 
 fun forwardingBudget(): coins {
     return calculateForwardFee(BASECHAIN, 2048, 8);
@@ -14,6 +23,10 @@ fun forwardingBudget(): coins {
 
 fun executionBudget(gasUnits: int, sends: int = 1): coins {
     return 2 * calculateGasFee(BASECHAIN, gasUnits) + sends * forwardingBudget() + grams("0.001");
+}
+
+fun protocolFeeRelayBudget(): coins {
+    return executionBudget(8000, 2);
 }
 
 fun roundBudget(value: coins): coins {
@@ -62,7 +75,9 @@ fun abortSeedValue(): coins {
 }
 
 fun startValue(): coins {
-    return max(abortSeedValue(), nftValue() + 2 * messageValue()) + executionBudget(40000) as coins;
+    return max(abortSeedValue(), nftValue() + 2 * messageValue()) + executionBudget(40000) +
+        protocolFeeRelayBudget() +
+        forwardingBudget() as coins;
 }
 
 fun leaseRestoreValue(): coins {

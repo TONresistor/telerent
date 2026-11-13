@@ -1,10 +1,13 @@
 [package]
 name = "telerent"
 description = "Permissionless NFT rental factory with permanent vaults"
-version = "0.1.0"
+version = "1.0.0"
 
 [toolchain]
 acton = "1.2.1"
+
+[contracts.ProtocolFeeRelay]
+src = "src/ProtocolFeeRelay.tolk"
 
 [contracts.RentalFactory]
 src = "src/RentalFactory.tolk"

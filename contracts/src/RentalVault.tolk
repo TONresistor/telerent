@@ -1,3 +1,4 @@
+import "@stdlib/gas-payments"
 import "shared/errors"
 import "shared/helpers"
 import "shared/messages"
@@ -20,14 +21,13 @@ struct VaultOutbox {
 
 fun VaultMoney.requirePayoutCoverage(self, budget: coins) {
     assert (
-        contract.getOriginalBalance() >=
-        self.lockedRent + self.ownerDue + self.totalRefunds + P_RESERVE + budget
+        contract.getOriginalBalance() >= self.liabilities() + P_RESERVE + budget
     ) throw ProtocolErrors.InsufficientCoverage;
 }
 
 fun VaultOutbox.reserve(mutate self, money: VaultMoney) {
     if (!self.reserved) {
-        self.reservedAmount = money.lockedRent + money.ownerDue + money.totalRefunds + P_RESERVE;
+        self.reservedAmount = money.liabilities() + P_RESERVE;
         reserveGramsOnBalance(self.reservedAmount, RESERVE_MODE_EXACT_AMOUNT);
         self.reserved = true;
     }
@@ -138,8 +138,7 @@ fun finishVaultCycle(
         }
     }
     if (closingCurrent) {
-        outbox.protected = money.lockedRent + money.ownerDue + money.totalRefunds +
-            max(P_RESERVE, cycle.gasBaseline) as coins;
+        outbox.protected = money.liabilities() + max(P_RESERVE, cycle.gasBaseline) as coins;
         outbox.refundTo = cycle.identity.load().parties.load().renter;
     }
     confirmLeaseReturn(cycle, money, mutate outbox);
@@ -207,8 +206,7 @@ fun validateRentPayment(
                 config.version == P_PROTOCOL_VERSION &&
                 sender != identity.owner &&
                 value >= quote.price + rentBudget(config.leaseCode) &&
-                max(0, contract.getOriginalBalance() - value) >=
-                    money.lockedRent + money.ownerDue + money.totalRefunds &&
+                max(0, contract.getOriginalBalance() - value) >= money.liabilities() &&
                 runtime.factoryConfirmed &&
                 runtime.phase == VaultPhase.Ready &&
                 runtime.current == null &&
@@ -243,13 +241,11 @@ fun onInternalMessage(in: InMessage) {
         var cycle = runtime.current.load();
         val survivingBaseline = max(
             P_RESERVE,
-            contract.getOriginalBalance() - in.valueCoins - money.lockedRent - money.ownerDue -
-                money.totalRefunds,
+            contract.getOriginalBalance() - in.valueCoins - money.liabilities(),
         ) as coins;
         cycle.gasBaseline = min(cycle.gasBaseline, survivingBaseline) as coins;
         runtime.storeCycle(cycle);
-        outbox.protected = money.lockedRent + money.ownerDue + money.totalRefunds +
-            max(P_RESERVE, cycle.gasBaseline) as coins;
+        outbox.protected = money.liabilities() + max(P_RESERVE, cycle.gasBaseline) as coins;
     }
     if (in.body.isEmpty()) {
         state.save();
@@ -304,6 +300,7 @@ fun onInternalMessage(in: InMessage) {
                 factoryConfig.version == config.version &&
                 config.version == P_PROTOCOL_VERSION &&
                 factoryConfig.leaseCode.hash() == config.leaseCode.hash() &&
+                factoryConfig.protocolFeeRelay == config.protocolFeeRelay &&
                 factoryConfig.vaultCode.hash() == contract.getCode().hash() &&
                 vaultDeployment(boot, factoryConfig.vaultCode).calculateAddress() ==
                 contract.getAddress()
@@ -311,9 +308,7 @@ fun onInternalMessage(in: InMessage) {
             if (!runtime.factoryConfirmed) {
                 policy.validate();
                 assert (
-                    runtime.current == null && money.lockedRent == 0 && money.ownerDue == 0 &&
-                    money.totalRefunds == 0 &&
-                    money.refunds.isEmpty()
+                    runtime.current == null && money.liabilities() == 0 && money.refunds.isEmpty()
                 ) throw ProtocolErrors.InvalidState;
                 runtime.factoryConfirmed = true;
                 runtime.phase = VaultPhase.Paused;
@@ -447,15 +442,13 @@ fun onInternalMessage(in: InMessage) {
             outbox.refundIncoming(in.valueCoins, in.senderAddress, quote.price);
             outbox.protected = max(
                 outbox.protected,
-                money.lockedRent + money.ownerDue + money.totalRefunds + quote.price + P_RESERVE,
+                money.liabilities() + quote.price + P_RESERVE,
             ) as coins;
             outbox.protected += startValue();
             val cycle = VaultCycle {
                 gasBaseline: max(
                     P_RESERVE,
-                    contract.getOriginalBalance() - in.valueCoins - money.lockedRent -
-                        money.ownerDue -
-                        money.totalRefunds,
+                    contract.getOriginalBalance() - in.valueCoins - money.liabilities(),
                 ) as coins,
                 identity: leaseIdentity,
                 lease: leaseDeployment(leaseIdentity, config.leaseCode).calculateAddress(),
@@ -537,7 +530,23 @@ fun onInternalMessage(in: InMessage) {
                     assert (money.lockedRent >= price) throw ProtocolErrors.InvalidState;
                     money.lockedRent -= price;
                     if (msg.decision == LeaseDecision.Activated) {
-                        money.ownerDue += price;
+                        val fee = protocolFee(price);
+                        money.ownerDue += price - fee;
+                        if (fee > 0) {
+                            outbox.reserve(money);
+                            val payment = createMessage({
+                                dest: config.protocolFeeRelay,
+                                value: fee + protocolFeeRelayBudget(),
+                                bounce: BounceMode.Only256BitsOfBody,
+                                body: ForwardProtocolFee {
+                                    amount: fee,
+                                    refundTo: cycle.identity.load().parties.load().renter,
+                                },
+                            });
+                            payment.send(
+                                SEND_MODE_PAY_FEES_SEPARATELY | SEND_MODE_BOUNCE_ON_ACTION_FAIL,
+                            );
+                        }
                     } else {
                         val renter = cycle.identity.load().parties.load().renter;
                         val credit = money.refunds.get(renter);
@@ -827,7 +836,28 @@ fun onInternalMessage(in: InMessage) {
 
 fun onBouncedMessage(in: InMessageBounced) {
     var state = VaultState.load();
-    if (in.senderAddress != state.boot.load().identity.load().nft) {
+    val boot = state.boot.load();
+    if (in.senderAddress == boot.config.load().protocolFeeRelay) {
+        in.bouncedBody.skipBouncedPrefix();
+        if (in.bouncedBody.remainingBitsCount() < 36) {
+            return;
+        }
+        val msg = lazy ForwardProtocolFee.fromSlice(in.bouncedBody);
+        match (msg) {
+            ForwardProtocolFee => {
+                var money = state.money.load();
+                val available = contract.getOriginalBalance() - money.liabilities() - P_RESERVE;
+                val recovered = min(in.valueCoins, available) - calculateGasFee(BASECHAIN, 12000);
+                // A failed fee transfer can only restore its recovered value to the owner.
+                money.ownerDue += max(0, min(msg.amount, recovered)) as coins;
+                state.money = money.toCell();
+                state.save();
+            }
+            else => {}
+        }
+        return;
+    }
+    if (in.senderAddress != boot.identity.load().nft) {
         return;
     }
     var runtime = state.runtime.load();
@@ -865,6 +895,11 @@ get fun vaultRuntime(): VaultRuntime {
 
 get fun vaultMoney(): VaultMoney {
     return VaultState.load().money.load();
+}
+
+get fun protocolFeeInfo(): ProtocolFeeInfo {
+    val state = VaultState.load();
+    return { relay: state.boot.load().config.load().protocolFeeRelay, rateBps: P_PROTOCOL_FEE_BPS };
 }
 
 get fun cycleReceipt(sequence: uint64): VaultCycle? {

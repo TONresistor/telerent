@@ -18,6 +18,7 @@ fun makeVaultBoot(config: FactoryConfig, request: VaultRequest, owner: address):
             nonce: request.nonce,
         }.toCell(),
         config: VaultConfig {
+            protocolFeeRelay: config.protocolFeeRelay,
             networkId: config.networkId,
             version: config.version,
             leaseCode: config.leaseCode,

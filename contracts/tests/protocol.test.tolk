@@ -13,6 +13,7 @@ import "@acton/types/big_array"
 import "@acton/types/message"
 import "@acton/types/out_actions"
 import "@acton/types/transaction"
+import "@wrappers/ProtocolFeeRelay.gen"
 import "@wrappers/RentalFactory.gen"
 import "@wrappers/RentalLease.gen"
 import "@wrappers/RentalVault.gen"
@@ -304,7 +305,7 @@ get fun `test permissions public maintenance cannot interrupt active rent even o
     }
     protocolFinish(f, a);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Ready);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test permissions WithdrawProfit and ClaimRefund pay rightful creditors from a third party`() {
@@ -325,11 +326,11 @@ get fun `test permissions WithdrawProfit and ClaimRefund pay rightful creditors 
     val paidOwner = f.vault.sendWithdrawProfit(outsider.address, 2, { value: TEST_PAY });
     expect(paidOwner).toHaveSuccessfulTx({ to: f.vault.address });
     expect(paidOwner.at(0).outMessages.size()).toEqual(2);
-    expect(paidOwner).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    expect(paidOwner).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     val ownerReceived = testing.getAccountBalance(f.owner) - ownerBefore;
     val ownerTx = paidOwner.findTransaction({ from: f.vault.address, to: f.owner })!;
     expect(ownerTx.outmsgCnt).toEqual(0);
-    expect(ownerReceived + ownerTx.totalFees.grams).toEqual(PROTOCOL_PRICE);
+    expect(ownerReceived + ownerTx.totalFees.grams).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     val paidRenter = f
@@ -369,16 +370,16 @@ get fun `test WithdrawProfit pays the fixed owner and refunds a third party exac
     val trace = f.vault.sendWithdrawProfit(f.bob.address, 1, { value: budget });
     expect(trace).toHaveSuccessfulTx<WithdrawProfit>({ to: f.vault.address });
     expect(trace.at(0).outMessages.size()).toEqual(2);
-    expect(trace).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    expect(trace).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     expect(testing.getAccountBalance(f.owner) - ownerBefore + actorFees(trace, f.owner)).toEqual(
-        PROTOCOL_PRICE,
+        PROTOCOL_OWNER_PRICE,
     );
     val remainder = budget - actorFees(trace, f.vault.address);
     expect(trace).toHaveTx({ from: f.vault.address, to: f.bob.address, value: remainder });
     expect(testing.getAccountBalance(f.bob.address)).toEqual(
         callerBefore + remainder - actorFees(trace, f.bob.address),
     );
-    expect(testing.getAccountBalance(f.vault.address)).toEqual(vaultBefore - PROTOCOL_PRICE);
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(vaultBefore - PROTOCOL_OWNER_PRICE);
     val money = f.vault.vaultMoney();
     expect(money.ownerDue).toEqual(0);
     expect(money.lockedRent).toEqual(0);
@@ -403,7 +404,7 @@ get fun `test ClaimRefund rejects owner profit when no refund credit exists`() {
     expect(trace.findTransaction({ from: f.vault.address, to: f.owner })).toEqual(null);
     expect(testing.getAccountBalance(f.owner)).toEqual(ownerBefore);
     expect(f.vault.vaultMoney().toCell().hash()).toEqual(before);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().refunds.get(f.owner).isFound).toBeFalse();
     expect(protocolNftOwner()).toEqual(lease.address);
     expectVaultSolvent(f);
@@ -442,6 +443,7 @@ get fun `test remaining mutations boot topups preserve subsequent custody and ow
             nonce: f.create.request.load().nonce,
         }.toCell(),
         config: VaultConfig {
+            protocolFeeRelay: f.feeRelay.address,
             networkId: cfg.networkId,
             version: cfg.version,
             leaseCode: cfg.leaseCode,
@@ -497,7 +499,7 @@ get fun `test remaining mutations boot topups preserve subsequent custody and ow
     ).toHaveTx({
         from: vault.address,
         to: f.owner,
-        value: PROTOCOL_PRICE,
+        value: PROTOCOL_OWNER_PRICE,
     });
     expect(vault.vaultMoney().ownerDue).toEqual(0);
     vault.sendWithdrawNft(
@@ -542,7 +544,7 @@ get fun `test remaining mutations consumed key membership survives abort withdra
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: PROTOCOL_PRICE,
+        value: PROTOCOL_OWNER_PRICE,
     });
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     expect(f.vault.vaultMoney().lockedRent).toEqual(0);
@@ -620,18 +622,18 @@ get fun `test remaining mutations delayed handoff excess cannot settle a return 
     expect(a.leaseState().pendingQuery != 0).toBeTrue();
     a.sendReconcileLease(f.bob.address, 9, { value: a.minimumValue(0x524c0007) });
     expectProtocolLeaseDeleted(a);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     protocolMoveNft(f.vault.address, a.address, emptyProtocolPayload(), 0);
     f.vault.sendRecoverLease(f.bob.address, 3, 1, { value: TEST_PAY });
     expect(protocolNftOwner()).toEqual(f.vault.address);
     expectProtocolLeaseDeleted(a);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(
         f.vault.sendWithdrawProfit(f.alice.address, 4, { value: TEST_PAY }),
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: PROTOCOL_PRICE,
+        value: PROTOCOL_OWNER_PRICE,
     });
     f
         .vault
@@ -671,14 +673,14 @@ get fun `test remaining mutations opcode only commands cannot bypass expiry or b
     a.sendReconcileLease(f.bob.address, 2, { value: TEST_PAY, bounce: true });
     expectProtocolLeaseDeleted(a);
     expect(protocolNftOwner()).toEqual(f.vault.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(0);
     expect(
         f.vault.sendWithdrawProfit(f.bob.address, 3, { value: TEST_PAY }),
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: PROTOCOL_PRICE,
+        value: PROTOCOL_OWNER_PRICE,
     });
     f
         .vault
@@ -768,7 +770,7 @@ get fun `test mutation uncorrelated NFT excess cannot activate a checking child`
     expect(f.vault.vaultMoney().lockedRent).toEqual(PROTOCOL_PRICE);
     net.send(a.address, OutMessage { messageCell: probe });
     expect(a.leaseState().phase).toEqual(LeasePhase.Active);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test mutation NFT delivered exactly at start deadline aborts before a custody probe`() {
@@ -883,7 +885,7 @@ get fun `test mutation bounced repeat return preserves activation and reconciles
     net.send(PROTOCOL_NFT, OutMessage { messageCell: bounce });
     expect(protocolLeaseReceipt(f, a).decision).toEqual(LeaseDecision.Activated);
     expectProtocolLeaseDeleted(a);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(0);
 }
 
@@ -1134,7 +1136,7 @@ get fun `test mutation every truncated known opcode prefix is rejected without s
         length += 1;
     }
     expect(a.leaseState().toCell().hash()).toEqual(before);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(protocolNftOwner()).toEqual(a.address);
 }
 
@@ -1151,7 +1153,7 @@ get fun `test mutation callers fund operational commands instead of consuming ot
     expect(
         f.vault.sendWithdrawProfit(f.bob.address, 3, { value: accountingBudget() - 1 }),
     ).toHaveFailedTx({ to: f.vault.address, exitCode: ProtocolErrors.InsufficientBudget });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(protocolNftOwner()).toEqual(a.address);
 }
 
@@ -1199,7 +1201,7 @@ get fun `test mutation duplicate NFT callbacks never restart a checking or activ
     );
     expect(late.at(0).outMessages.size()).toEqual(0);
     expect(a.leaseState().toCell().hash()).toEqual(active);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test mutation owner policy never changes active phase and withdrawal disables auto`() {
@@ -1481,7 +1483,7 @@ get fun `test mutation funded retry resends lost handoff but never hands off aft
     expect(f.vault.vaultRuntime().current!.load().handoffSent).toBeTrue();
     f.vault.sendRetryCycle(f.bob.address, 1, { value: TEST_PAY });
     expect(a.leaseState().phase).toEqual(LeasePhase.Active);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     protocolFinish(f, a);
     val pending = pendingLeaseForMutation(f, 6062);
     val retry = testing.createTraceIterationCursor(
@@ -1607,7 +1609,7 @@ get fun `test permissionless keys from independent callers work with no service 
         ).calculateAddress(),
     ).toEqual(a.address);
     protocolFinish(f, b);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE * 2);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test rejected creation refunds malformed and legacy encodings in both bounce modes`() {
@@ -1736,7 +1738,7 @@ get fun `test rejected Rent preserves locked rent then activated owner credit`()
     expect(f.vault.vaultMoney().lockedRent).toEqual(PROTOCOL_PRICE);
     f.vault.sendRetryCycle(f.bob.address, 1, { value: TEST_PAY });
     expectRejectedRentUnchanged(f, invalid.toCell(), true);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().lockedRent).toEqual(0);
     expect(
         predictedProtocolLease(f, first, f.bob.address).leaseIdentity().parties.load().renter,
@@ -1777,14 +1779,14 @@ get fun `test valid Rent does not fund a deficit in previously recorded credits`
             ),
     ).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test first valid Rent can fund operations when old balance and liabilities are zero`() {
     val f = protocolSetup();
     setRefundTestBalance(f.vault.address, 0);
     val a = protocolStart(f, f.alice.address, 5151);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(0);
     protocolFinish(f, a);
 }
@@ -1796,7 +1798,7 @@ get fun `test new Rent cannot cover an unpaid owner credit deficit after a finis
     setRefundTestBalance(f.vault.address, grams("0.02"));
     val request = protocolRent(f, 5162);
     expectRejectedRentUnchanged(f, request.toCell());
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     testing.topUp(f.vault.address, PROTOCOL_PRICE + TEST_PAY);
     expect(
         f
@@ -1807,7 +1809,7 @@ get fun `test new Rent cannot cover an unpaid owner credit deficit after a finis
                 { value: PROTOCOL_PRICE + rentBudget(build("RentalLease")) },
             ),
     ).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE * 2);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test rental timestamp bound accepts the last whole day and refunds the next day`() {
@@ -1839,7 +1841,7 @@ get fun `test rental timestamp bound accepts the last whole day and refunds the 
         );
     val a = protocolStart(f, f.alice.address, 5171);
     expect(a.leaseState().expiresAt).toEqual(0xffffffff - P_START_TIMEOUT);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(days);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(ownerProceeds(days));
 }
 
 @test.fuzz(16)
@@ -1946,9 +1948,9 @@ get fun `test adversarial retry before timeout activates once without changing d
     expect(a.leaseState().decision).toEqual(LeaseDecision.Activated);
     expect(a.leaseState().startDeadline).toEqual(PROTOCOL_NOW + P_START_TIMEOUT);
     expect(f.vault.vaultRuntime().current!.load().handoffSent).toBeTrue();
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     f.vault.sendRetryCycle(f.bob.address, 2, { value: TEST_PAY });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(
         f.vault.sendRecoverVault(f.bob.address, 3, { value: TEST_PAY }),
     ).toHaveFailedTx({ to: f.vault.address, exitCode: ProtocolErrors.InvalidState });
@@ -2054,7 +2056,7 @@ get fun `test adversarial multiple aborted renters retain segregated credits acr
     adversarialAbort(f, f.bob.address, 4143);
     val a = protocolStart(f, f.alice.address, 4144);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE * 3);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(
         f.vault.sendClaimRefund(f.bob.address, 1, f.alice.address, { value: TEST_PAY }),
     ).toHaveSuccessfulTx({ from: f.vault.address, to: f.alice.address, value: PROTOCOL_PRICE * 2 });
@@ -2065,11 +2067,13 @@ get fun `test adversarial multiple aborted renters retain segregated credits acr
     ).toHaveFailedTx({ to: f.vault.address, exitCode: ProtocolErrors.NothingDue });
     val ownerBalance = testing.getAccountBalance(f.owner);
     val ownerPayment = f.vault.sendWithdrawProfit(f.alice.address, 3, { value: TEST_PAY });
-    expect(ownerPayment).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    expect(ownerPayment).toHaveTx({ from: f
+            .vault
+            .address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     val ownerReceived = testing.getAccountBalance(f.owner) - ownerBalance;
     val ownerTx = ownerPayment.findTransaction({ from: f.vault.address, to: f.owner })!;
     expect(ownerTx.outmsgCnt).toEqual(0);
-    expect(ownerReceived + ownerTx.totalFees.grams).toEqual(PROTOCOL_PRICE);
+    expect(ownerReceived + ownerTx.totalFees.grams).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     expect(
@@ -2122,15 +2126,20 @@ get fun `test adversarial fuzz policy snapshots expiry custody and payment conse
     expect(protocolNftOwner()).toEqual(a.address);
     protocolFinish(f, a);
     expect(f.vault.vaultRuntime().phase).toEqual(auto ? VaultPhase.Ready : VaultPhase.Paused);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(price);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(ownerProceeds(price));
     expect(f.vault.vaultMoney().lockedRent + f.vault.vaultMoney().totalRefunds).toEqual(0);
     val ownerBalance = testing.getAccountBalance(f.owner);
     val ownerPayment = f.vault.sendWithdrawProfit(f.bob.address, 5, { value: TEST_PAY });
-    expect(ownerPayment).toHaveTx({ from: f.vault.address, to: f.owner, value: price });
+    expect(ownerPayment).toHaveTx({ from: f.vault.address, to: f.owner, value: ownerProceeds(
+            price,
+        ) });
     val ownerReceived = testing.getAccountBalance(f.owner) - ownerBalance;
     val ownerTx = ownerPayment.findTransaction({ from: f.vault.address, to: f.owner })!;
     expect(ownerTx.outmsgCnt).toEqual(0);
-    expect(ownerReceived + ownerTx.totalFees.grams).toEqual(price);
+    expect(ownerReceived + ownerTx.totalFees.grams).toEqual(ownerProceeds(price));
+    expect(ownerReceived + ownerTx.totalFees.grams + price / 50).toEqual(
+        price,
+    );
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
 }
 
@@ -2140,7 +2149,7 @@ get fun `test adversarial repeated reports cannot spend protected owner and refu
     adversarialAbort(f, f.alice.address, 4162);
     adversarialAbort(f, f.bob.address, 4163);
     val a = protocolStart(f, f.alice.address, 4164);
-    val protected = PROTOCOL_PRICE * 4 + P_RESERVE;
+    val protected = PROTOCOL_PRICE * 3 + PROTOCOL_OWNER_PRICE + P_RESERVE;
     var shard = testing.getShardAccount(f.vault.address)!;
     var account = shard.account.load();
     assert (account is TlbAccountInfo) throw 999;
@@ -2150,7 +2159,7 @@ get fun `test adversarial repeated reports cannot spend protected owner and refu
     repeat (12) {
         a.sendReconcileLease(f.bob.address, 1, { value: TEST_PAY });
         expect(testing.getAccountBalance(f.vault.address) >= protected).toBeTrue();
-        expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+        expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
         expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE * 3);
         expect(f.vault.vaultMoney().lockedRent).toEqual(0);
     }
@@ -2607,7 +2616,7 @@ get fun `test adversarial public rent binds network vault sequence quote and fre
                 { value: PROTOCOL_PRICE + rentBudget(build("RentalLease")) },
             ),
     ).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test adversarial child initialization identity and all vault-only callbacks`() {
@@ -2749,7 +2758,7 @@ get fun `test adversarial canonical callback contents cannot rewrite activation 
         expect(
             f.vault.sendAny(a.address, report.toCell(), { value: TEST_PAY }),
         ).toHaveFailedTx({ to: f.vault.address, exitCode: error });
-        expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+        expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
         expect(f.vault.vaultMoney().lockedRent + f.vault.vaultMoney().totalRefunds).toEqual(0);
         expect(protocolNftOwner()).toEqual(a.address);
         i += 1;
@@ -2826,7 +2835,7 @@ get fun `test review closed aborted lease recovers delayed NFT without notificat
     expect(protocolNftOwner()).toEqual(b.address);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Active);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test closed activated lease recovers unnotified late deposit without relisting or payment`() {
@@ -2842,11 +2851,11 @@ get fun `test closed activated lease recovers unnotified late deposit without re
     expect(protocolLeaseReceipt(f, a).decision).toEqual(LeaseDecision.Activated);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Paused);
     expect(f.vault.vaultRuntime().sequence).toEqual(1);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(0);
     f.vault.sendRecoverLease(f.bob.address, 2, 1, { value: TEST_PAY });
     expect(protocolNftOwner()).toEqual(f.vault.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     f.vault.sendWithdrawNft(f.owner, 3, 0, { value: grams("0.5") });
     expect(protocolNftOwner()).toEqual(f.owner);
 }
@@ -2885,7 +2894,7 @@ get fun `test single owner deposit supports two distinct rentals and native paym
     expect(protocolNftOwner()).toEqual(f.vault.address);
     val a = protocolStart(f, f.alice.address, 1001);
     expect(a.getPublicKey()).toEqual(1001);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.sendWithdrawNft(f.owner, 1, 0, { value: grams("0.5") })).toHaveFailedTx({ to: f
             .vault
             .address, exitCode: ProtocolErrors.InvalidState });
@@ -2898,15 +2907,16 @@ get fun `test single owner deposit supports two distinct rentals and native paym
     expect(b.address).toNotEqual(a.address);
     expect(b.getPublicKey()).toEqual(1002);
     protocolFinish(f, b);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE * 2);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
     val ownerBefore = testing.getAccountBalance(f.owner);
     val payment = f.vault.sendWithdrawProfit(f.bob.address, 1, { value: TEST_PAY });
     expect(payment).toHaveSuccessfulTx<WithdrawProfit>({ to: f.vault.address });
-    expect(payment).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE * 2 });
+    expect(payment).toHaveTx({ from: f.vault.address, to: f.owner, value: 2 *
+            PROTOCOL_OWNER_PRICE });
     val receipt = payment.findTransaction({ from: f.vault.address, to: f.owner })!;
     expect(receipt.outmsgCnt).toEqual(0);
     expect(testing.getAccountBalance(f.owner) - ownerBefore + receipt.totalFees.grams).toEqual(
-        PROTOCOL_PRICE * 2,
+        2 * PROTOCOL_OWNER_PRICE,
     );
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     expect(f.vault.vaultMoney().lockedRent).toEqual(0);
@@ -3057,7 +3067,7 @@ get fun `test factory repeat and retry cannot reset a vault during an active ren
     expect(f.vault.vaultRuntime().current!.hash()).toEqual(phaseBefore);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Active);
     expect(f.vault.listingPolicy().toCell().hash()).toEqual(policyBefore);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(protocolNftOwner()).toEqual(lease.address);
 }
 
@@ -3090,6 +3100,7 @@ get fun `test third party exact predeployment cannot change vault owner or facto
             nonce: request.nonce,
         }.toCell(),
         config: VaultConfig {
+            protocolFeeRelay: f.feeRelay.address,
             networkId: cfg.networkId,
             version: cfg.version,
             leaseCode: cfg.leaseCode,
@@ -3219,7 +3230,7 @@ get fun `test first candidate wins and consumed proof key cannot be reused`() {
         f.vault.sendAny(f.bob.address, reuse.toCell(), { value: PROTOCOL_PRICE + grams("0.8") }),
     ).toHaveSuccessfulTx({ from: f.vault.address, to: f.bob.address });
     expect(f.vault.vaultRuntime().sequence).toEqual(1);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test callbacks require canonical factory vault lease and NFT sources`() {
@@ -3270,7 +3281,7 @@ get fun `test callbacks require canonical factory vault lease and NFT sources`()
             }.toCell(),
         ),
     ).toHaveFailedTx({ to: a.address, exitCode: ProtocolErrors.UnknownMessage });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(protocolNftOwner()).toEqual(a.address);
 }
 
@@ -3281,7 +3292,7 @@ get fun `test stale terminal receipts cannot relist paused vault or alter a late
     f.vault.sendSetAutoRelist(f.owner, 1, 0, false);
     f.vault.sendRecoverLease(f.bob.address, 1, 1, { value: grams("0.5") });
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Paused);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     f.vault.sendPublishListing(f.owner, 1, 1);
     val b = protocolStart(f, f.bob.address, 2112);
     val currentBefore = f.vault.vaultRuntime().current!.hash();
@@ -3289,7 +3300,7 @@ get fun `test stale terminal receipts cannot relist paused vault or alter a late
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Active);
     expect(f.vault.vaultRuntime().current!.hash()).toEqual(currentBefore);
     expect(protocolNftOwner()).toEqual(b.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE * 2);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test missing initial deposit notification is recovered by custody proof`() {
@@ -3313,7 +3324,7 @@ get fun `test withdrawal and redeposit preserve history counter and owner credit
     expect(f.vault.cycleReceipt(1)!.returned).toBeTrue();
     val b = protocolStart(f, f.bob.address, 2132);
     expect(b.leaseIdentity().sequence).toEqual(2);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE * 2);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test withdrawal ACK loss requires actual owner proof not a third party assertion`() {
@@ -3369,11 +3380,11 @@ get fun `test activation ACK lost cannot refund or abort an already active lease
     testing.setNow(PROTOCOL_NOW + 121);
     f.vault.sendRetryCycle(f.bob.address, 1, { value: grams("0.5") });
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Active);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(0);
     expect(protocolNftOwner()).toEqual(a.address);
     testing.processSingleTraceStep(a.address, OutMessage { messageCell: delayedReport });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     protocolFinish(f, a);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Paused);
 }
@@ -3435,7 +3446,7 @@ get fun `test aborted closed child returns a delayed original NFT handoff withou
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     f.vault.sendClaimRefund(f.bob.address, 3, f.alice.address);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(0);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test lost return confirmation is reconciled from receipt after next rental starts`() {
@@ -3460,7 +3471,7 @@ get fun `test lost return confirmation is reconciled from receipt after next ren
     expectProtocolLeaseDeleted(a);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Active);
     expect(protocolNftOwner()).toEqual(b.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE * 2);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test missing NFT return notification is repaired by vault custody probe`() {
@@ -3488,7 +3499,7 @@ get fun `test missing NFT return notification is repaired by vault custody probe
     expect(a.leaseState().pendingQuery != 0).toBeTrue();
     a.sendReconcileLease(f.bob.address, 9, { value: a.minimumValue(0x524c0007) });
     expectProtocolLeaseDeleted(a);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test failed WithdrawProfit preserves credit and protected refund liability`() {
@@ -3503,7 +3514,7 @@ get fun `test failed WithdrawProfit preserves credit and protected refund liabil
     expect(
         f.vault.sendWithdrawProfit(f.bob.address, 1, { value: grams("0.04") }),
     ).toHaveFailedTx({ to: f.vault.address, exitCode: ProtocolErrors.InsufficientCoverage });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     testing.topUp(f.vault.address, PROTOCOL_PRICE);
     expect(
         f.vault.sendWithdrawProfit(f.bob.address, 2),
@@ -3622,7 +3633,7 @@ get fun `test failed NFT return stays recoverable without a false receipt`() {
     expect(protocolNftOwner()).toEqual(f.vault.address);
     expectProtocolLeaseDeleted(a);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Ready);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(blockchain.now()).toEqual(protocolLeaseReceipt(f, a).expiresAt);
     expect(
         f.vault.sendRecoverLease(f.bob.address, 3, 1, { value: TEST_PAY }),
@@ -3630,7 +3641,7 @@ get fun `test failed NFT return stays recoverable without a false receipt`() {
         to: a.address,
     });
     expectProtocolLeaseDeleted(a);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test fullscope delayed expiry after one year preserves custody and owner payment`() {
@@ -3643,13 +3654,13 @@ get fun `test fullscope delayed expiry after one year preserves custody and owne
     expectProtocolLeaseDeleted(lease);
     expect(protocolNftOwner()).toEqual(f.vault.address);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Paused);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(
         f.vault.sendWithdrawProfit(f.bob.address, 2, { value: TEST_PAY }),
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: PROTOCOL_PRICE,
+        value: PROTOCOL_OWNER_PRICE,
     });
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     f.vault.sendWithdrawNft(f.owner, 3, 0, { value: TEST_PAY });
@@ -3673,7 +3684,7 @@ get fun `test fullscope fixed message budgets support doubled and fivefold gas p
         ).toHaveTx({
             from: f.vault.address,
             to: f.owner,
-            value: PROTOCOL_PRICE,
+            value: PROTOCOL_OWNER_PRICE,
         });
         expect(f.vault.vaultMoney().ownerDue).toEqual(0);
         expect(f.vault.vaultMoney().totalRefunds).toEqual(0);
@@ -3696,7 +3707,7 @@ get fun `test fullscope second mainnet gift collection supports rent return and 
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: PROTOCOL_PRICE,
+        value: PROTOCOL_OWNER_PRICE,
     });
     f.vault.sendWithdrawNft(f.owner, 2, 0, { value: TEST_PAY });
     expect(protocolNftOwner(otherNft)).toEqual(f.owner);
@@ -3722,7 +3733,7 @@ fun storageRecoveryPayAndWithdraw(f: ProtocolFixture, price: coins = PROTOCOL_PR
     expect(f.vault.sendWithdrawProfit(f.bob.address, 1, { value: grams("0.5") })).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: price,
+        value: ownerProceeds(price),
     });
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     expect(f.vault.vaultMoney().lockedRent).toEqual(0);
@@ -3745,7 +3756,7 @@ get fun `test storage recovery exhausted lease gas is replenished by real topup`
     expect(compute.reason is TlbCSkipNoGas).toBeTrue();
     expect(lease.leaseState().phase).toEqual(LeasePhase.Active);
     expect(protocolNftOwner()).toEqual(lease.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(storageRecoveryTopUp(f.bob.address, lease.address, grams("0.5"))).toHaveSuccessfulTx({
         to: lease.address,
     });
@@ -3885,7 +3896,7 @@ get fun `test storage recovery frozen lease and vault need saved state in additi
         to: f.vault.address,
     });
     expect(lease.leaseState().phase).toEqual(LeasePhase.Active);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     storageRecoveryTopUp(f.bob.address, PROTOCOL_NFT, grams("1"));
     expect(lease.sendFinishLease(f.bob.address, 2, { value: grams("0.5") })).toHaveSuccessfulTx({
         to: lease.address,
@@ -4088,7 +4099,7 @@ get fun `test storage recovery deleted active lease is recovered from vault jour
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: PROTOCOL_PRICE,
+        value: PROTOCOL_OWNER_PRICE,
     });
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     f
@@ -4107,7 +4118,7 @@ get fun `test storage recovery deleted idle vault can recover NFT but loses both
     adversarialAbort(f, f.alice.address, 930010);
     val lease = protocolStart(f, f.bob.address, 930011);
     protocolFinish(f, lease);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     val snapshot = storageRecoverySnapshot(f.vault.address);
     val record = f.factory.vaultRecord(vaultId(f.vault.vaultIdentity()))!;
@@ -4431,7 +4442,7 @@ get fun `test lease recovery historical restore cannot interrupt a later rental 
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: 2 * PROTOCOL_PRICE,
+        value: 2 * PROTOCOL_OWNER_PRICE,
     });
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     f
@@ -4792,7 +4803,7 @@ get fun `test vault recovery old emergency exit cannot affect a later active ren
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: 2 * PROTOCOL_PRICE,
+        value: 2 * PROTOCOL_OWNER_PRICE,
     });
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     f
@@ -4886,13 +4897,13 @@ get fun `test vault recovery pauses erased preferences until owner explicitly re
     protocolFinish(f, current);
     expect(protocolNftOwner()).toEqual(f.vault.address);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Ready);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
     expect(
         f.vault.sendWithdrawProfit(f.bob.address, 7, { value: TEST_PAY }),
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: 2 * PROTOCOL_PRICE,
+        value: 2 * PROTOCOL_OWNER_PRICE,
     });
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     f
@@ -5195,7 +5206,7 @@ get fun `test independent recovery triple deletion allows new rentals without li
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: 2 * PROTOCOL_PRICE,
+        value: 2 * PROTOCOL_OWNER_PRICE,
     });
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(0);
@@ -5257,7 +5268,7 @@ get fun `test recovery adversarial repeated commands preserve exact owner and re
     val lease = protocolStart(f, f.bob.address, 970011);
     val identity = lease.leaseIdentity();
     val key = vaultId(f.vault.vaultIdentity());
-    val protected = 2 * PROTOCOL_PRICE + P_RESERVE;
+    val protected = PROTOCOL_PRICE + PROTOCOL_OWNER_PRICE + P_RESERVE;
     setRefundTestBalance(f.vault.address, protected);
     val money = f.vault.vaultMoney().toCell().hash();
     var index = 0;
@@ -5395,7 +5406,7 @@ get fun `test recovery adversarial known restoration remains funded with higher 
     expensive.setMsgForwardPrices(forwarding, BASECHAIN);
     expect(testing.setConfig(expensive)).toBeTrue();
     f.vault.sendRecoverLease(f.bob.address, 1, 1, { value: f.vault.minimumValue(0x5256000a, 0) });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     val repeated = f
         .vault
         .sendRecoverLease(f.bob.address, 2, 1, { value: f.vault.minimumValue(0x5256000a, 0) });
@@ -5404,7 +5415,7 @@ get fun `test recovery adversarial known restoration remains funded with higher 
     });
     expect(protocolNftOwner()).toEqual(f.vault.address);
     expectProtocolLeaseDeleted(lease);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     storageRecoveryPayAndWithdraw(f);
     expect(testing.setConfig(original)).toBeTrue();
 }
@@ -5788,7 +5799,7 @@ fun metadataLowgasReturn(index: int) {
     ).toHaveTx({ to: lease.address, success: false });
     expect(protocolNftOwner()).toEqual(lease.address);
     expect(lease.leaseState().phase).toEqual(LeasePhase.Active);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     storageRecoveryTopUp(f.alice.address, lease.address, grams("0.5"));
     lease.sendFinishLease(f.alice.address, 3, { value: TEST_PAY });
@@ -5797,12 +5808,12 @@ fun metadataLowgasReturn(index: int) {
         f.vault.sendRecoverVault(f.alice.address, 5, { value: TEST_PAY });
     }
     expect(protocolNftOwner()).toEqual(f.vault.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     setRefundTestBalance(f.vault.address, 2 * PROTOCOL_PRICE);
     val failedPay = f.vault.sendWithdrawProfit(f.alice.address, 6, { value: 1 });
     expect(failedPay).toHaveTx({ to: f.vault.address, success: false });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     storageRecoveryTopUp(f.alice.address, f.vault.address, grams("0.5"));
     expect(
@@ -5845,7 +5856,7 @@ get fun `test metadata lowgas lost return notification and stale excess preserve
     expect(protocolNftOwner()).toEqual(f.vault.address);
     net.send(lease.address, OutMessage { messageCell: report });
     expect(f.vault.cycleReceipt(2)!.returned).toBeFalse();
-    val protected = 2 * PROTOCOL_PRICE + P_RESERVE;
+    val protected = PROTOCOL_PRICE + PROTOCOL_OWNER_PRICE + P_RESERVE;
     setRefundTestBalance(f.vault.address, protected);
     val money = f.vault.vaultMoney().toCell().hash();
     expect(f.vault.sendRecoverVault(f.alice.address, 2, { value: 1 })).toHaveTx({ to: f
@@ -5861,7 +5872,7 @@ get fun `test metadata lowgas lost return notification and stale excess preserve
     net.send(PROTOCOL_NFT, OutMessage { messageCell: excess });
     expect(next.leaseState().phase).toEqual(LeasePhase.Active);
     expect(protocolNftOwner()).toEqual(next.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     protocolFinish(f, next);
     expect(
@@ -5869,7 +5880,7 @@ get fun `test metadata lowgas lost return notification and stale excess preserve
     ).toHaveTx({ from: f.vault.address, to: f.alice.address, value: PROTOCOL_PRICE });
     expect(
         f.vault.sendWithdrawProfit(f.alice.address, 5, { value: TEST_PAY }),
-    ).toHaveTx({ from: f.vault.address, to: f.owner, value: 2 * PROTOCOL_PRICE });
+    ).toHaveTx({ from: f.vault.address, to: f.owner, value: 2 * PROTOCOL_OWNER_PRICE });
     expect(
         f.vault.vaultMoney().ownerDue + f.vault.vaultMoney().lockedRent +
             f.vault.vaultMoney().totalRefunds,
@@ -6103,6 +6114,7 @@ get fun `test surplus accepted rent refunds the payer and preserves preexisting 
         .vault
         .sendAny(f.alice.address, rent.toCell(), { value: PROTOCOL_PRICE + grams("2") });
     expect(trace).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
+    expect(trace).toHaveTx({ from: f.feeRelay.address, to: f.fees.address, value: PROTOCOL_FEE });
     val refund = trace.findTransaction({ from: f.vault.address, to: f.alice.address })!;
     val payment = refund.loadInMsg<PaymentComment>().info;
     assert (payment is TlbInternalMessage) throw 999;
@@ -6120,7 +6132,9 @@ get fun `test surplus accepted rent refunds the payer and preserves preexisting 
     expect(
         finish.findTransaction({ from: lease.address, to: f.vault.address, bounced: true }),
     ).toEqual(null);
-    expect(testing.getAccountBalance(f.vault.address)).toEqual(PROTOCOL_PRICE + cycle.gasBaseline);
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(
+        PROTOCOL_OWNER_PRICE + cycle.gasBaseline,
+    );
     storageRecoveryPayAndWithdraw(f);
 }
 
@@ -6173,7 +6187,7 @@ get fun `test surplus claims use immutable beneficiaries and cannot interrupt an
         exitCode: ProtocolErrors.InvalidState,
     });
     expect(protocolNftOwner()).toEqual(lease.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     finishWithFailedClose(f, lease);
     storageRecoveryTopUp(f.bob.address, lease.address, grams("0.3"));
     val leaseClaim = lease.sendClaimLeaseSurplus(f.bob.address, 6);
@@ -6183,8 +6197,8 @@ get fun `test surplus claims use immutable beneficiaries and cannot interrupt an
     storageRecoveryTopUp(f.bob.address, f.vault.address, grams("0.3"));
     val ownerClaim = f.vault.sendClaimVaultSurplus(f.owner, 7);
     expect(ownerClaim).toHaveSuccessfulTx({ from: f.vault.address, to: f.owner });
-    expect(testing.getAccountBalance(f.vault.address)).toEqual(PROTOCOL_PRICE + P_RESERVE);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(PROTOCOL_OWNER_PRICE + P_RESERVE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     storageRecoveryPayAndWithdraw(f);
 }
 
@@ -6194,7 +6208,7 @@ get fun `test surplus public finish and WithdrawProfit refund unused value to th
     val settlement = f.vault.sendWithdrawProfit(f.bob.address, 1, { value: grams("1") });
     expect(settlement).toHaveSuccessfulTx({ from: f
             .vault
-            .address, to: f.owner, value: PROTOCOL_PRICE });
+            .address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     val refund = settlement.findTransaction({ from: f.vault.address, to: f.bob.address })!;
     val value = refund.loadInMsg<PaymentComment>().info;
     assert (value is TlbInternalMessage) throw 999;
@@ -6233,7 +6247,7 @@ get fun `test surplus dust refund cannot fail an otherwise valid operation with 
     val update = f.vault.sendSetAutoRelist(f.owner, 1, revision, false, { value: grams("0.04") });
     expect(update).toHaveSuccessfulTx({ to: f.vault.address });
     expect(f.vault.listingPolicy().revision).toEqual(revision + 1);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(testing.setConfig(original)).toBeTrue();
     expect(protocolNftOwner()).toEqual(lease.address);
     protocolFinish(f, lease);
@@ -6274,7 +6288,7 @@ get fun `test surplus lost NFT return notification leaves claims gated until fun
     f.vault.sendRecoverVault(f.bob.address, 8, { value: f.vault.minimumValue(0x52560007, 0) });
     expect(protocolNftOwner(f.nft)).toEqual(f.vault.address);
     expectProtocolLeaseDeleted(lease);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     storageRecoveryPayAndWithdraw(f);
 }
 
@@ -6309,7 +6323,7 @@ get fun `test surplus old closed rental cannot drain a newer renter gas or redir
     expectProtocolLeaseDeleted(old);
     expect(protocolNftOwner()).toEqual(current.address);
     protocolFinish(f, current);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE * 2);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
 }
 
 get fun `test surplus depleted old operating baseline does not require recreating already consumed funds`() {
@@ -6320,7 +6334,7 @@ get fun `test surplus depleted old operating baseline does not require recreatin
     setRefundTestBalance(f.vault.address, PROTOCOL_PRICE + P_RESERVE);
     protocolFinish(f, lease);
     expect(protocolNftOwner()).toEqual(f.vault.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     storageRecoveryPayAndWithdraw(f);
 }
 
@@ -6337,12 +6351,14 @@ get fun `test surplus vault owner cannot withdraw renter refund liabilities`() {
         finish.findTransaction({ from: lease.address, to: f.vault.address, bounced: true }),
     ).toEqual(null);
     expect(testing.getAccountBalance(f.vault.address)).toEqual(
-        2 * PROTOCOL_PRICE + cycle.gasBaseline,
+        PROTOCOL_PRICE + PROTOCOL_OWNER_PRICE + cycle.gasBaseline,
     );
     val before = f.vault.vaultMoney().toCell().hash();
     f.vault.sendClaimVaultSurplus(f.owner, 1);
     expect(f.vault.vaultMoney().toCell().hash()).toEqual(before);
-    expect(testing.getAccountBalance(f.vault.address)).toEqual(PROTOCOL_PRICE * 2 + P_RESERVE);
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(
+        PROTOCOL_PRICE + PROTOCOL_OWNER_PRICE + P_RESERVE,
+    );
     val refund = f.vault.sendClaimRefund(f.bob.address, 2, f.alice.address, { value: TEST_PAY });
     expect(refund).toHaveSuccessfulTx({ from: f.vault.address, to: f
             .alice
@@ -6397,7 +6413,7 @@ fun optimizedExactBudgetLifecycle(multiplier: uint32) {
     val settled = f
         .vault
         .sendWithdrawProfit(f.bob.address, 2, { value: f.vault.minimumValue(0x5256000e, 0) });
-    expect(settled).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    expect(settled).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     testing.setNow(lease.leaseState().expiresAt);
     setRefundTestBalance(lease.address, P_RESERVE);
     val finish = lease.sendFinishLease(f.bob.address, 3, { value: lease.minimumValue(0x524c0005) });
@@ -6462,7 +6478,7 @@ get fun `test optimized public budgets reject one nano below each operation thre
             .sendClaimRefund(f.bob.address, 4, f.alice.address, { value: accountingBudget() - 1 }),
     ).toHaveFailedTx({ to: f.vault.address, exitCode: ProtocolErrors.InsufficientBudget });
     expect(protocolNftOwner()).toEqual(lease.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     protocolFinish(f, lease);
     expect(
         f
@@ -6541,7 +6557,7 @@ get fun `test live fee quotes rise before acceptance and keep both custody and c
     );
     expect(finished).toHaveSuccessfulTx<ReturnConfirmed>({ to: lease.address });
     expect(protocolNftOwner()).toEqual(f.vault.address);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(testing.setConfig(original)).toBeTrue();
     storageRecoveryPayAndWithdraw(f);
 }
@@ -6575,7 +6591,7 @@ get fun `test delayed return notification cannot refund a later owner topup to t
     expect(f.vault.vaultRuntime().current).toEqual(null);
     expect(
         f.vault.sendWithdrawProfit(f.owner, 2, { value: f.vault.minimumValue(0x5256000e, 0) }),
-    ).toHaveSuccessfulTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    ).toHaveSuccessfulTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     storageRecoveryTopUp(f.owner, f.vault.address, grams("1"));
     f.vault.sendPublishListing(f.owner, 3, f.vault.listingPolicy().revision);
     val current = protocolStart(f, f.bob.address, 993005);
@@ -6583,7 +6599,7 @@ get fun `test delayed return notification cannot refund a later owner topup to t
     val delayed = net.send(PROTOCOL_NFT, OutMessage { messageCell: notification });
     expect(delayed.findTransaction({ from: f.vault.address, to: f.alice.address })).toEqual(null);
     expect(testing.getAccountBalance(f.vault.address) > before - grams("0.02")).toBeTrue();
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Active);
     expect(f.vault.vaultRuntime().current!.load().lease).toEqual(current.address);
     expect(current.leaseState().phase).toEqual(LeasePhase.Active);
@@ -6684,7 +6700,7 @@ fun reviewReserveOnlyReturnRetry(multiplier: uint32, emergency: bool = false) {
     expectProtocolLeaseDeleted(lease);
     expect(protocolNftOwner()).toEqual(f.vault.address);
     expect(f.vault.vaultRuntime().current).toEqual(null);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expectProtocolLeaseDeleted(lease);
     storageRecoveryPayAndWithdraw(f);
     expect(testing.setConfig(original)).toBeTrue();
@@ -6936,7 +6952,7 @@ get fun `test SetListing updates terms and disables auto relisting without closi
     expect(f.vault.vaultRuntime().phase).toEqual(VaultPhase.Paused);
     expect(
         f.vault.sendWithdrawProfit(f.bob.address, 2, { value: accountingBudget() }),
-    ).toHaveSuccessfulTx({ from: f.vault.address, to: f.owner, value: price });
+    ).toHaveSuccessfulTx({ from: f.vault.address, to: f.owner, value: ownerProceeds(price) });
     f.vault.sendWithdrawNft(f.owner, 3, policy.revision, { value: withdrawBudget() });
     expect(protocolNftOwner()).toEqual(f.owner);
 }
@@ -7357,6 +7373,7 @@ fun predeployProtocolVault(f: ProtocolFixture) {
             nonce: request.nonce,
         }.toCell(),
         config: VaultConfig {
+            protocolFeeRelay: f.feeRelay.address,
             networkId: config.networkId,
             version: config.version,
             leaseCode: config.leaseCode,
@@ -7454,7 +7471,9 @@ fun signedOwnerExit(s: SignedProtocolOwner, withdrawFirst: bool, price: coins) {
     val result = net.sendExternal(input).unwrap();
     expectOwnerBatch(s, result.at(0), before, 2);
     expect(result).toHaveAllSuccessfulTxs();
-    expect(result).toHaveSuccessfulTx({ from: f.vault.address, to: f.owner, value: price });
+    expect(result).toHaveSuccessfulTx({ from: f.vault.address, to: f.owner, value: ownerProceeds(
+            price,
+        ) });
     expect(protocolNftOwner()).toEqual(f.owner);
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     expect(f.vault.vaultMoney().lockedRent).toEqual(0);
@@ -7563,7 +7582,7 @@ get fun `test signed batch already paid credit does not prevent withdrawing the 
     protocolFinish(f, lease);
     expect(
         f.vault.sendWithdrawProfit(f.bob.address, 1, { value: accountingBudget() }),
-    ).toHaveSuccessfulTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    ).toHaveSuccessfulTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     val result = net.sendExternal(protocolOwnerRequest(s, protocolExitMessages(s, false))).unwrap();
     expectOwnerBatch(s, result.at(0), 1, 2);
     expect(result).toHaveFailedTx<WithdrawProfit>({ to: f
@@ -7571,7 +7590,7 @@ get fun `test signed batch already paid credit does not prevent withdrawing the 
             .address, exitCode: ProtocolErrors.NothingDue });
     expect(result).toHaveSuccessfulTx<WithdrawNft>({ to: f.vault.address });
     expect(
-        result.findTransaction({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE }),
+        result.findTransaction({ from: f.vault.address, to: f.owner, value: PROTOCOL_OWNER_PRICE }),
     ).toEqual(null);
     expect(protocolNftOwner()).toEqual(f.owner);
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
@@ -7591,7 +7610,7 @@ get fun `test signed batch early withdrawal fails while paying the owner without
     expect(result).toHaveSuccessfulTx<WithdrawProfit>({ to: f.vault.address });
     expect(result).toHaveSuccessfulTx({ from: f
             .vault
-            .address, to: f.owner, value: PROTOCOL_PRICE });
+            .address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     expect(protocolNftOwner()).toEqual(lease.address);
     expect(lease.leaseState().phase).toEqual(LeasePhase.Active);
     expect(lease.leaseState().expiresAt).toEqual(expiry);
@@ -7749,7 +7768,7 @@ get fun `test final close drains the lease to its renter and deletes the account
     val receipt = protocolLeaseReceipt(f, lease);
     expect(receipt.terminal && receipt.returned && receipt.accounted).toBeTrue();
     expect(receipt.decision).toEqual(LeaseDecision.Activated);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(protocolNftOwner()).toEqual(f.vault.address);
     expectVaultSolvent(f);
     storageRecoveryPayAndWithdraw(f);
@@ -7902,8 +7921,10 @@ fun actorFees(trace: SendResultList, actor: address, forwarding: bool = true): c
             if (forwarding && description is TlbTransOrd) {
                 if (description.action is TlbJust<Cell<TlbTrActionPhase>>) {
                     val action = description.action.value.load();
-                    fees += action.totalFwdFees.unwrapOr(grams("0")) -
-                        action.totalActionFees.unwrapOr(grams("0"));
+                    if (action.success) {
+                        fees += action.totalFwdFees.unwrapOr(grams("0")) -
+                            action.totalActionFees.unwrapOr(grams("0"));
+                    }
                 }
                 if (description.bounce is TlbJust<TlbTrBouncePhase>) {
                     val bounce = description.bounce.value;
@@ -7916,6 +7937,65 @@ fun actorFees(trace: SendResultList, actor: address, forwarding: bool = true): c
         i += 1;
     }
     return fees;
+}
+
+get fun `test actor fees exclude rolled back forwarding fees and retain actual bounce fees`() {
+    val f = protocolSetup(false);
+    var shard = testing.getShardAccount(f.vault.address)!;
+    var account = shard.account.load();
+    assert (account is TlbAccountInfo) throw 999;
+    var active = account.storage.state;
+    assert (active is TlbAccountStateActive) throw 999;
+    var state = VaultState.fromCell(active.stateInit.data!);
+    var runtime = state.runtime.load();
+    val graph = beginCell().storeRef(active.stateInit.code!).storeRef(state.toCell()).endCell();
+    val (cells, _, _) = graph.calculateSizeStrict(100000);
+    var key = 0;
+    repeat ((65535 - cells) / 2) {
+        key += 1;
+        runtime.usedProofKeys.set(beginCell().storeUint(key, 64).endCell().hash(), true);
+    }
+    state.runtime = runtime.toCell();
+    active.stateInit.data = state.toCell();
+    val fullGraph = beginCell().storeRef(active.stateInit.code!).storeRef(state.toCell()).endCell();
+    val (fullCells, _, _) = fullGraph.calculateSizeStrict(100000);
+    expect(fullCells > 65520 && fullCells <= 65535).toBeTrue();
+    account.storage.state = active;
+    shard.account = (account as TlbAccount).toCell();
+    testing.setShardAccount(f.vault.address, shard);
+    val money = f.vault.vaultMoney();
+    val before = testing.getAccountBalance(f.vault.address);
+    val rent = protocolRent(f, 1314001);
+    val budget = PROTOCOL_PRICE + rentBudget(build("RentalLease"));
+    val trace = f.vault.sendAny(f.bob.address, rent.toCell(), { value: budget, bounce: true });
+    expect(trace).toHaveTx({ to: f.vault.address, success: false });
+    val tx = trace.at(0).tx.load();
+    val description = tx.description.load();
+    assert (description is TlbTransOrd) throw 999;
+    val compute = description.computePh;
+    assert (compute is TlbTrComputeVm) throw 999;
+    expect(compute.data.load().exitCode).toEqual(0);
+    val action = description.action.unwrap().load();
+    expect(action.success).toBeFalse();
+    expect(action.resultCode).toEqual(50);
+    expect(
+        action.totalFwdFees.unwrapOr(grams("0")) > action.totalActionFees.unwrapOr(grams("0")),
+    ).toBeTrue();
+    val bounce = description.bounce.unwrap();
+    assert (bounce is TlbTrBounceOk) throw 999;
+    expect(actorFees(trace, f.vault.address)).toEqual(tx.totalFees.grams + bounce.fwdFees);
+    expect(actorFees(trace, f.vault.address, false)).toEqual(tx.totalFees.grams);
+    expect(trace.at(0).outMessages.size()).toEqual(1);
+    expect(trace).toHaveTx({
+        from: f.vault.address,
+        to: f.bob.address,
+        bounced: true,
+        value: budget - actorFees(trace, f.vault.address),
+    });
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(before);
+    expect(f.vault.vaultMoney().toCell().hash()).toEqual(money.toCell().hash());
+    expect(f.vault.vaultRuntime().toCell().hash()).toEqual(runtime.toCell().hash());
+    expect(protocolNftOwner()).toEqual(f.vault.address);
 }
 
 fun confirmationCount(trace: SendResultList, f: ProtocolFixture, lease: RentalLease): int {
@@ -7972,7 +8052,7 @@ fun normalFinishAccounting(multiplier: uint32) {
     expectProtocolLeaseDeleted(lease);
     expect(protocolNftOwner()).toEqual(f.vault.address);
     val money = f.vault.vaultMoney();
-    expect(money.ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(money.ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(money.totalRefunds + money.lockedRent).toEqual(0);
     val expectedVault = money.ownerDue + max(P_RESERVE, cycle.gasBaseline);
     expect(testing.getAccountBalance(f.vault.address) - vaultBefore).toEqual(
@@ -8131,7 +8211,7 @@ get fun `test mutation gap unknown lease keeps its reserve on a genuine late vau
     ).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: PROTOCOL_PRICE,
+        value: PROTOCOL_OWNER_PRICE,
     });
     val held = holdFinishMessages(f, lease);
     storageRecoveryDeleteAccount(f.bob.address, f.vault.address, 1, 100000000000);
@@ -8191,7 +8271,7 @@ fun gapLateCloseBounce(fromVault: bool) {
         ).toHaveTx({
             from: f.vault.address,
             to: f.owner,
-            value: PROTOCOL_PRICE,
+            value: PROTOCOL_OWNER_PRICE,
         });
     }
     val held = holdFinishMessages(f, lease);
@@ -8224,7 +8304,9 @@ fun gapLateCloseBounce(fromVault: bool) {
     );
     expectProtocolLeaseDeleted(lease);
     expect(f.vault.vaultMoney().toCell().hash()).toEqual(credits);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(fromVault ? grams("0") : PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(
+        ownerProceeds(fromVault ? grams("0") : PROTOCOL_PRICE),
+    );
     expect(f.vault.vaultMoney().lockedRent + f.vault.vaultMoney().totalRefunds).toEqual(0);
     expect(protocolNftOwner()).toEqual(f.vault.address);
     if (fromVault) {
@@ -8360,9 +8442,9 @@ get fun `test daily pricing rounds the final price down and accepts the exact na
     val lease = predictedProtocolLease(f, rent, f.alice.address);
     expect(lease.leaseIdentity().quote.load().price).toEqual(67);
     expect(lease.leaseIdentity().quote.load().duration).toEqual(P_SECONDS_PER_DAY);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(67);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(ownerProceeds(67));
     protocolFinish(f, lease);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(67);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(ownerProceeds(67));
 }
 
 get fun `test daily pricing bounds the gross product and uint32 duration before accepting terms`() {
@@ -8579,7 +8661,7 @@ get fun `test daily pricing rejects wrong days totals and stale revisions with e
                 { value: f.vault.minimumValue(0x52560005, 7) },
             ),
     ).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
-    expect(f.vault.vaultMoney().ownerDue).toEqual(52505);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(ownerProceeds(52505));
 }
 
 fun dailyPricingCycle(multiplier: uint32) {
@@ -8611,17 +8693,17 @@ fun dailyPricingCycle(multiplier: uint32) {
     expect(lease.leaseState().expiresAt - lease.leaseState().startedAt).toEqual(
         7 * P_SECONDS_PER_DAY,
     );
-    expect(f.vault.vaultMoney().ownerDue).toEqual(grams("5.25"));
+    expect(f.vault.vaultMoney().ownerDue).toEqual(ownerProceeds(grams("5.25")));
     protocolFinish(f, lease);
     val aborted = adversarialAbort(f, f.bob.address, 1100004, false, 10);
     expect(protocolLeaseReceipt(f, aborted).identity.load().quote.load().price).toEqual(grams("6"));
-    expect(f.vault.vaultMoney().ownerDue).toEqual(grams("5.25"));
+    expect(f.vault.vaultMoney().ownerDue).toEqual(ownerProceeds(grams("5.25")));
     expect(f.vault.vaultMoney().refunds.get(f.bob.address).loadValue()).toEqual(grams("6"));
     expect(f.vault.vaultMoney().totalRefunds).toEqual(grams("6"));
     expect(f.vault.sendWithdrawProfit(f.alice.address, 2, { value: accountingBudget() })).toHaveTx({
         from: f.vault.address,
         to: f.owner,
-        value: grams("5.25"),
+        value: ownerProceeds(grams("5.25")),
     });
     expect(
         f
@@ -8680,13 +8762,15 @@ fun payoutCoverageCredits(): ProtocolFixture {
     adversarialAbort(f, f.alice.address, 1200001);
     val lease = protocolStart(f, f.bob.address, 1200002);
     protocolFinish(f, lease);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().refunds.get(f.alice.address).loadValue()).toEqual(PROTOCOL_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     expect(
         f.vault.sendClaimVaultSurplus(f.owner, 77, { value: accountingBudget() }),
     ).toHaveSuccessfulTx({ to: f.vault.address });
-    expect(testing.getAccountBalance(f.vault.address)).toEqual(2 * PROTOCOL_PRICE + P_RESERVE);
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(
+        PROTOCOL_PRICE + PROTOCOL_OWNER_PRICE + P_RESERVE,
+    );
     return f;
 }
 
@@ -8740,7 +8824,7 @@ fun payoutCoverageLate(ownerFirst: bool) {
     expect(testing.getAccountBalance(f.owner)).toEqual(ownerBefore);
     expect(testing.getAccountBalance(f.alice.address)).toEqual(renterBefore);
     expect(f.vault.vaultMoney().toCell().hash()).toEqual(before);
-    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
     expect(f.vault.vaultMoney().lockedRent).toEqual(0);
     expect(f.vault.vaultMoney().refunds.get(f.alice.address).loadValue()).toEqual(PROTOCOL_PRICE);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
@@ -8760,7 +8844,7 @@ fun payoutCoverageLate(ownerFirst: bool) {
         fees,
         testing.getAccountBalance(f.vault.address),
     );
-    val deficit = 2 * PROTOCOL_PRICE + P_RESERVE - testing.getAccountBalance(f.vault.address);
+    val deficit = initial - testing.getAccountBalance(f.vault.address);
     expect(deficit).toEqual(storage);
     val shortValue = deficit + budget - 1;
     val shortCallerBefore = testing.getAccountBalance(f.bob.address);
@@ -8791,6 +8875,8 @@ fun payoutCoverageLate(ownerFirst: bool) {
     expect(testing.getAccountBalance(f.vault.address)).toEqual(initial - storage);
     expect(testing.getAccountBalance(f.owner)).toEqual(ownerBefore);
     expect(testing.getAccountBalance(f.alice.address)).toEqual(renterBefore);
+    val firstAmount = ownerFirst ? PROTOCOL_OWNER_PRICE : PROTOCOL_PRICE;
+    val secondAmount = ownerFirst ? PROTOCOL_PRICE : PROTOCOL_OWNER_PRICE;
     val paid = ownerFirst
         ? f.vault.sendWithdrawProfit(f.bob.address, 3, { value: deficit + budget, bounce: true })
         : f
@@ -8805,18 +8891,18 @@ fun payoutCoverageLate(ownerFirst: bool) {
     expect(paid).toHaveTx({
         from: f.vault.address,
         to: ownerFirst ? f.owner : f.alice.address,
-        value: PROTOCOL_PRICE,
+        value: firstAmount,
     });
     expect(testing.getAccountBalance(ownerFirst ? f.owner : f.alice.address)).toEqual(
-        (ownerFirst ? ownerBefore : renterBefore) + PROTOCOL_PRICE -
+        (ownerFirst ? ownerBefore : renterBefore) + firstAmount -
             actorFees(paid, ownerFirst ? f.owner : f.alice.address),
     );
-    expect(testing.getAccountBalance(f.vault.address)).toEqual(PROTOCOL_PRICE + P_RESERVE);
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(initial - firstAmount);
     expect(
         ownerFirst ? f.vault.vaultMoney().ownerDue : f.vault.vaultMoney().totalRefunds,
     ).toEqual(0);
     expect(ownerFirst ? f.vault.vaultMoney().totalRefunds : f.vault.vaultMoney().ownerDue).toEqual(
-        PROTOCOL_PRICE,
+        secondAmount,
     );
     val paidRemainder = budget - actorFees(paid, f.vault.address);
     expect(paid).toHaveTx({ from: f.vault.address, to: f.bob.address, value: paidRemainder });
@@ -8829,7 +8915,7 @@ fun payoutCoverageLate(ownerFirst: bool) {
     expect(last).toHaveTx({
         from: f.vault.address,
         to: ownerFirst ? f.alice.address : f.owner,
-        value: PROTOCOL_PRICE,
+        value: secondAmount,
     });
     expect(testing.getAccountBalance(f.vault.address)).toEqual(P_RESERVE);
     expect(
@@ -8864,16 +8950,18 @@ get fun `test payout coverage funded WithdrawProfit after a cycle keeps exact ba
     val paid = f.vault.sendWithdrawProfit(f.bob.address, 1, { value: budget, bounce: true });
     expect(paid).toHaveSuccessfulTx<WithdrawProfit>({ to: f.vault.address });
     expect(paid.at(0).outMessages.size()).toEqual(2);
-    expect(paid).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    expect(paid).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     expect(testing.getAccountBalance(f.owner) - ownerBefore + actorFees(paid, f.owner)).toEqual(
-        PROTOCOL_PRICE,
+        PROTOCOL_OWNER_PRICE,
     );
     val remainder = budget - actorFees(paid, f.vault.address);
     expect(paid).toHaveTx({ from: f.vault.address, to: f.bob.address, value: remainder });
     expect(testing.getAccountBalance(f.bob.address)).toEqual(
         callerBefore + remainder - actorFees(paid, f.bob.address),
     );
-    expect(testing.getAccountBalance(f.vault.address)).toEqual(PROTOCOL_PRICE + P_RESERVE);
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(
+        PROTOCOL_PRICE + P_RESERVE,
+    );
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     expect(f.vault.vaultMoney().refunds.get(f.alice.address).loadValue()).toEqual(PROTOCOL_PRICE);
@@ -9024,6 +9112,7 @@ get fun `test payment comments encoding and idle footprint costs`() {
         "Rent change".literalSlice(),
         "Rent payment rejected".literalSlice(),
         "Rent closed".literalSlice(),
+        "Protocol fees".literalSlice(),
     ];
     val empty = createMessage({
         dest: f.bob.address,
@@ -9056,13 +9145,15 @@ get fun `test payment comments encoding and idle footprint costs`() {
         index += 1;
     }
     val owner = f.vault.sendWithdrawProfit(f.bob.address, 1, { value: accountingBudget() });
-    expect(owner).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    expect(owner).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_OWNER_PRICE });
     measurePaymentTrace(owner, "profit");
     expectCommentTransfers(owner, f.vault.address, f.owner, "Rent profit".literalSlice());
     expectCommentTransfers(owner, f.vault.address, f.bob.address, "Rent change".literalSlice());
     expectCommentAction(owner.at(0), f.owner, "Rent profit".literalSlice(), 17);
     expectCommentAction(owner.at(0), f.bob.address, "Rent change".literalSlice(), 130);
-    expect(testing.getAccountBalance(f.vault.address)).toEqual(PROTOCOL_PRICE + P_RESERVE);
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(
+        PROTOCOL_PRICE + P_RESERVE,
+    );
     expect(f.vault.vaultMoney().ownerDue).toEqual(0);
     expect(f.vault.vaultMoney().totalRefunds).toEqual(PROTOCOL_PRICE);
     val refund = f
@@ -9423,5 +9514,512 @@ get fun `test payment comments lease close and recovery preserve protocol bodies
     expectCommentTransfers(restored, lease.address, f.alice.address, "Rent closed".literalSlice());
     expectProtocolLeaseDeleted(lease);
     expect(protocolNftOwner()).toEqual(f.vault.address);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
+}
+
+get fun `test protocol fees are sent at activation once on the discounted total`() {
+    val f = protocolSetup();
+    dailyListing(f, PROTOCOL_PRICE, 1, 12, dailyDiscounts());
+    val rent = protocolRent(f, 1500001, 7);
+    val before = testing.getAccountBalance(f.fees.address);
+    val trace = f
+        .vault
+        .sendAny(f.alice.address, rent.toCell(), { value: f.vault.minimumValue(0x52560005, 7) });
+    val lease = predictedProtocolLease(f, rent, f.alice.address);
+    expect(protocolNftOwner()).toEqual(lease.address);
+    expect(lease.leaseIdentity().quote.load().price).toEqual(grams("5.25"));
+    expect(f.vault.vaultMoney().ownerDue).toEqual(grams("5.145"));
+    expect(trace).toHaveTx({ from: f.feeRelay.address, to: f.fees.address, value: grams("0.105") });
+    expectCommentTransfers(
+        trace,
+        f.feeRelay.address,
+        f.fees.address,
+        "Protocol fees".literalSlice(),
+        1,
+    );
+    expect(
+        testing.getAccountBalance(f.fees.address) - before +
+            actorFees(trace, f.fees.address, false),
+    ).toEqual(grams("0.105"));
+    val info = f.vault.protocolFeeInfo();
+    expect(info.relay).toEqual(f.feeRelay.address);
+    expect(info.rateBps).toEqual(200);
+    val money = f.vault.vaultMoney().toCell().hash();
+    val paid = testing.getAccountBalance(f.fees.address);
+    val repeated = lease.sendReconcileLease(
+        f.bob.address,
+        1,
+        { value: lease.minimumValue(0x524c0007) },
+    );
+    expect(repeated).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
+    expect(
+        repeated.findTransaction({ from: f.vault.address, to: f.feeRelay.address }),
+    ).toEqual(null);
+    val returned = protocolFinish(f, lease);
+    expect(
+        returned.findTransaction({ from: f.vault.address, to: f.feeRelay.address }),
+    ).toEqual(null);
+    expect(testing.getAccountBalance(f.fees.address)).toEqual(paid);
+    expect(f.vault.vaultMoney().toCell().hash()).toEqual(money);
+}
+
+get fun `test protocol fees round down without overflow or changing the renter quote`() {
+    val prices: array<coins> = [
+        1,
+        49,
+        50,
+        51,
+        99,
+        100,
+        P_MAX_COINS as coins,
+    ];
+    var index = 0;
+    repeat (prices.size()) {
+        val price = prices.get(index);
+        expect(protocolFee(price)).toEqual(price / 50);
+        expect(ownerProceeds(price) + protocolFee(price)).toEqual(price);
+        index += 1;
+    }
+    val f = protocolSetup();
+    dailyListing(f, 67, 1, 1, {});
+    val lease = protocolStart(f, f.alice.address, 1500002);
+    expect(lease.leaseIdentity().quote.load().price).toEqual(67);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(66);
+}
+
+get fun `test protocol fees below one nanoton do not emit a zero payment`() {
+    val f = protocolSetup();
+    dailyListing(f, 49, 1, 1, {});
+    val before = testing.getAccountBalance(f.fees.address);
+    protocolStart(f, f.alice.address, 1500003);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(49);
+    expect(testing.getAccountBalance(f.fees.address)).toEqual(before);
+}
+
+fun automaticProtocolFees(multiplier: uint32) {
+    val f = protocolSetup(false);
+    val original = testing.getConfig();
+    var scenario = original;
+    var gas = scenario.getGasPrices(BASECHAIN);
+    gas.other.gasPrice *= multiplier;
+    scenario.setGasPrices(gas, BASECHAIN);
+    expect(testing.setConfig(scenario)).toBeTrue();
+    val before = testing.getAccountBalance(f.fees.address);
+    val relayBefore = testing.getAccountBalance(f.feeRelay.address);
+    val rent = protocolRent(f, 1500004);
+    val trace = f
+        .vault
+        .sendAny(f.alice.address, rent.toCell(), { value: f.vault.minimumValue(0x52560005, 1) });
+    expect(trace).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
+    val relayBudget = f.feeRelay.minimumValue(0x52450001);
+    expect(trace).toHaveSuccessfulTx<ForwardProtocolFee>({
+        from: f.vault.address,
+        to: f.feeRelay.address,
+        value: PROTOCOL_FEE + relayBudget,
+    });
+    expect(trace).toHaveTx({ from: f.feeRelay.address, to: f.fees.address, value: PROTOCOL_FEE });
+    expect(trace).toHaveTx({
+        from: f.feeRelay.address,
+        to: f.alice.address,
+        value: relayBudget - actorFees(trace, f.feeRelay.address),
+    });
+    expect(testing.getAccountBalance(f.feeRelay.address)).toEqual(relayBefore);
+    expectCommentTransfers(
+        trace,
+        f.feeRelay.address,
+        f.fees.address,
+        "Protocol fees".literalSlice(),
+        1,
+    );
+    expect(
+        testing.getAccountBalance(f.fees.address) - before +
+            actorFees(trace, f.fees.address, false),
+    ).toEqual(PROTOCOL_FEE);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
+    expect(f.vault.vaultMoney().lockedRent).toEqual(0);
+    val lease = RentalLease.fromAddress(f.vault.vaultRuntime().current!.load().lease);
+    expect(protocolNftOwner()).toEqual(lease.address);
+    protocolFinish(f, lease);
+    storageRecoveryPayAndWithdraw(f);
+    f.vault.sendClaimVaultSurplus(f.owner, 1, { value: accountingBudget() });
+    expect(testing.getAccountBalance(f.vault.address)).toEqual(P_RESERVE);
+    expect(testing.setConfig(original)).toBeTrue();
+}
+
+get fun `test protocol fees are sent at exact operating budgets`() {
+    automaticProtocolFees(1);
+}
+
+get fun `test protocol fees are sent at exact operating budgets with fivefold gas`() {
+    automaticProtocolFees(5);
+}
+
+get fun `test protocol fees are never sent before activation or after a fully refunded abort`() {
+    val f = protocolSetup();
+    val before = testing.getAccountBalance(f.fees.address);
+    val pending = pendingLeaseForMutation(f, 1500005);
+    expect(f.vault.vaultMoney().lockedRent).toEqual(PROTOCOL_PRICE);
+    expect(testing.getAccountBalance(f.fees.address)).toEqual(before);
+    testing.setNow(pending.leaseIdentity().startDeadline);
+    f.vault.sendRetryCycle(f.bob.address, 2, { value: retryBudget(build("RentalLease"), true) });
+    f.vault.sendRecoverVault(f.bob.address, 3, { value: vaultProbeBudget() });
+    expect(f.vault.vaultMoney().lockedRent).toEqual(0);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(0);
+    expect(f.vault.vaultMoney().refunds.get(f.alice.address).loadValue()).toEqual(PROTOCOL_PRICE);
+    expect(
+        f.vault.sendClaimRefund(f.bob.address, 4, f.alice.address, { value: accountingBudget() }),
+    ).toHaveTx({ from: f.vault.address, to: f.alice.address, value: PROTOCOL_PRICE });
+    expect(testing.getAccountBalance(f.fees.address)).toEqual(before);
+}
+
+get fun `test protocol fee send rollback is retried with accounting and no double payment`() {
+    val f = protocolSetup();
+    val rent = protocolRent(f, 1500006);
+    val lease = predictedProtocolLease(f, rent, f.alice.address);
+    val cursor = testing.createTraceIterationCursor(
+        f.alice.address,
+        createMessage({ dest: f.vault.address, value: f
+                .vault
+                .minimumValue(0x52560005, 1), bounce: BounceMode.Only256BitsOfBody, body: rent }),
+    );
+    val steps = cursor.executeTill<NftExcesses>({ to: lease.address });
+    val report = steps.at(steps.size() - 1).outMessages.get(0);
+    cursor.close();
+    expect(protocolNftOwner()).toEqual(lease.address);
+    val before = testing.getAccountBalance(f.fees.address);
+    val money = f.vault.vaultMoney().toCell().hash();
+    setRefundTestBalance(f.vault.address, PROTOCOL_PRICE + P_RESERVE - messageValue() / 2);
+    val failed = net.send(lease.address, OutMessage { messageCell: report });
+    expect(failed).toHaveTx({ to: f.vault.address, success: false });
+    val desc = failed.at(0).tx.load().description.load();
+    assert (desc is TlbTransOrd) throw 999;
+    expect(desc.action.unwrap().load().resultCode).toEqual(37);
+    expect(failed.findTransaction({ from: f.vault.address, to: f.feeRelay.address })).toEqual(null);
+    expect(testing.getAccountBalance(f.fees.address)).toEqual(before);
+    expect(f.vault.vaultMoney().toCell().hash()).toEqual(money);
+    expect(protocolNftOwner()).toEqual(lease.address);
+    val retry = f
+        .vault
+        .sendRetryCycle(f.bob.address, 2, { value: retryBudget(build("RentalLease"), true) });
+    expect(retry).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
+    expect(retry).toHaveTx({ from: f.feeRelay.address, to: f.fees.address, value: PROTOCOL_FEE });
+    expectCommentTransfers(
+        retry,
+        f.feeRelay.address,
+        f.fees.address,
+        "Protocol fees".literalSlice(),
+        1,
+    );
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
+    expect(f.vault.vaultMoney().lockedRent).toEqual(0);
+    val paid = testing.getAccountBalance(f.fees.address);
+    lease.sendReconcileLease(f.bob.address, 3, { value: lease.minimumValue(0x524c0007) });
+    protocolFinish(f, lease);
+    expect(testing.getAccountBalance(f.fees.address)).toEqual(paid);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
+}
+
+get fun `test protocol fees cannot be redirected through vault recovery proof`() {
+    val f = protocolSetup();
+    val proof = independentRecoveryFactoryProof(f);
+    var boot = f.factory.vaultRecord(vaultId(f.vault.vaultIdentity()))!.boot.load();
+    var config = boot.config.load();
+    config.protocolFeeRelay = f.owner;
+    boot.config = config.toCell();
+    val clone = RentalVault.fromStorage(boot);
+    prepareProtocolAccount(clone.address);
+    clone.deploy(f.bob.address, { value: TEST_PAY });
+    expect(
+        clone.sendRecoverVaultFromProof(f.owner, 1, proof, { value: accountingBudget() }),
+    ).toHaveFailedTx({ to: clone.address, exitCode: ProtocolErrors.InvalidIdentity });
+    expect(clone.vaultRuntime().factoryConfirmed).toBeFalse();
+    expect(clone.vaultMoney().liabilities()).toEqual(0);
+}
+
+get fun `test protocol fees have no manual claim entrypoint`() {
+    val f = protocolSetup();
+    protocolStart(f, f.alice.address, 1500007);
+    val money = f.vault.vaultMoney().toCell().hash();
+    val before = testing.getAccountBalance(f.fees.address);
+    val body = beginCell().storeUint(0x52560010, 32).storeUint(1, 64).endCell();
+    expect(
+        f.vault.sendAny(f.bob.address, body, { value: accountingBudget(), bounce: true }),
+    ).toHaveFailedTx({ to: f.vault.address, exitCode: ProtocolErrors.UnknownMessage });
+    expect(f.vault.vaultMoney().toCell().hash()).toEqual(money);
+    expect(testing.getAccountBalance(f.fees.address)).toEqual(before);
+}
+
+get fun `test protocol fee admin updates the destination for existing and future vaults`() {
+    val f = protocolSetup();
+    val former = protocolStart(f, f.alice.address, 1510001);
+    protocolFinish(f, former);
+    val previousBalance = testing.getAccountBalance(f.fees.address);
+    val recipient = testing.treasury("new protocol fee recipient");
+    val relay = f.feeRelay;
+    val budget = relay.minimumValue(0x52450002);
+    expect(
+        relay.sendSetProtocolFeeRecipient(
+            f.owner,
+            recipient.address,
+            { value: budget, bounce: true },
+        ),
+    ).toHaveFailedTx({ to: relay.address, exitCode: ProtocolErrors.Unauthorized });
+    expect(relay.feeRelayInfo().recipient).toEqual(f.fees.address);
+    expect(
+        relay.sendSetProtocolFeeRecipient(
+            f.feeAdmin.address,
+            relay.address,
+            { value: budget, bounce: true },
+        ),
+    ).toHaveFailedTx({ to: relay.address, exitCode: ProtocolErrors.InvalidIdentity });
+    expect(relay.feeRelayInfo().recipient).toEqual(f.fees.address);
+    expect(
+        relay.sendSetProtocolFeeRecipient(
+            f.feeAdmin.address,
+            recipient.address,
+            { value: budget, bounce: true },
+        ),
+    ).toHaveSuccessfulTx<SetProtocolFeeRecipient>({ to: relay.address });
+    expect(relay.feeRelayInfo().admin).toEqual(f.feeAdmin.address);
+    expect(relay.feeRelayInfo().recipient).toEqual(recipient.address);
+    expect(f.factory.factoryInfo().protocolFeeRelay).toEqual(relay.address);
+    expect(f.vault.protocolFeeInfo().relay).toEqual(relay.address);
+
+    val existing = protocolStart(f, f.alice.address, 1510002);
+    protocolFinish(f, existing);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(2 * PROTOCOL_OWNER_PRICE);
+    f
+        .vault
+        .sendWithdrawNft(f.owner, 1, f.vault.listingPolicy().revision, { value: withdrawBudget() });
+    expect(protocolNftOwner()).toEqual(f.owner);
+    var create = f.create;
+    var request = create.request.load();
+    request.nonce += 1;
+    create.request = request.toCell();
+    create.validUntil = blockchain.now() + 600;
+    var second = f;
+    second.vault = RentalVault.fromAddress(f.factory.vaultAddress(f.owner, request));
+    expect(second.vault.address != f.vault.address).toBeTrue();
+    prepareProtocolAccount(second.vault.address);
+    expect(
+        f.factory.sendAny(f.owner, create.toCell(), { value: f.factory.minimumValue(0x52460001) }),
+    ).toHaveSuccessfulDeploy({ to: second.vault.address });
+    protocolMoveNft(
+        f.owner,
+        second.vault.address,
+        emptyProtocolPayload(),
+        nftForwardValue(),
+        f.nft,
+    );
+    expect(second.vault.protocolFeeInfo().relay).toEqual(relay.address);
+    protocolStart(second, f.alice.address, 1510003);
+    expect(second.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
+    expect(testing.getAccountBalance(f.fees.address)).toEqual(previousBalance);
+}
+
+get fun `test protocol fee relay rejects underfunding without spending its existing balance`() {
+    val f = protocolSetup();
+    val relay = f.feeRelay;
+    val balance = testing.getAccountBalance(relay.address);
+    val trace = relay.sendForwardProtocolFee(
+        f.bob.address,
+        PROTOCOL_FEE,
+        f.bob.address,
+        { value: PROTOCOL_FEE + relay.minimumValue(0x52450001) - 1, bounce: true },
+    );
+    expect(
+        trace,
+    ).toHaveFailedTx({ to: relay.address, exitCode: ProtocolErrors.InsufficientBudget });
+    expect(trace.findTransaction({ from: relay.address, to: f.fees.address })).toEqual(null);
+    expect(testing.getAccountBalance(relay.address)).toEqual(balance);
+}
+
+get fun `test a bounced protocol fee restores owner proceeds without blocking the rental`() {
+    val f = protocolSetup();
+    testing.setShardAccount(f.feeRelay.address, null);
+    val rent = protocolRent(f, 1510004);
+    val trace = f
+        .vault
+        .sendAny(f.alice.address, rent.toCell(), { value: f.vault.minimumValue(0x52560005, 1) });
+    expect(trace).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
+    expect(trace).toHaveSuccessfulTx({ from: f.feeRelay.address, to: f
+            .vault
+            .address, bounced: true });
+    expect(trace.findTransaction({ from: f.feeRelay.address, to: f.fees.address })).toEqual(null);
+    val lease = predictedProtocolLease(f, rent, f.alice.address);
+    expect(protocolNftOwner()).toEqual(lease.address);
     expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expectVaultSolvent(f);
+    protocolFinish(f, lease);
+    expectProtocolLeaseDeleted(lease);
+    expect(
+        f.vault.sendWithdrawProfit(f.owner, 1, { value: accountingBudget() }),
+    ).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    expect(f.vault.vaultMoney().ownerDue).toEqual(0);
+}
+
+fun beginProtocolFeeTransfer(f: ProtocolFixture): TxCursor {
+    val rent = protocolRent(f, 1510005);
+    val cursor = testing.createTraceIterationCursor(
+        f.alice.address,
+        createMessage({
+            dest: f.vault.address,
+            value: f.vault.minimumValue(0x52560005, 1),
+            bounce: BounceMode.Only256BitsOfBody,
+            body: rent,
+        }),
+    );
+    val activated = cursor.executeTill<LeaseReport>({ to: f.vault.address });
+    expect(activated).toHaveSuccessfulTx<LeaseReport>({ to: f.vault.address });
+    expect(activated.findTransaction({ to: f.feeRelay.address })).toEqual(null);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
+    return cursor;
+}
+
+fun expectProtocolFeeRecipientUpdate(f: ProtocolFixture, recipient: address) {
+    val update = f
+        .feeRelay
+        .sendSetProtocolFeeRecipient(
+            f.feeAdmin.address,
+            recipient,
+            { value: f.feeRelay.minimumValue(0x52450002), bounce: true },
+        );
+    expect(update).toHaveSuccessfulTx<SetProtocolFeeRecipient>({ to: f.feeRelay.address });
+    expect(f.feeRelay.feeRelayInfo().recipient).toEqual(recipient);
+}
+
+fun protocolFeeRecipientDuringTransfer(updateFirst: bool) {
+    val f = protocolSetup();
+    val replacement = testing.treasury("replacement protocol fee recipient").address;
+    val original = f.fees.address;
+    val paidTo = updateFirst ? replacement : original;
+    val unpaid = updateFirst ? original : replacement;
+    val unpaidBefore = testing.getAccountBalance(unpaid);
+    val cursor = beginProtocolFeeTransfer(f);
+    if (updateFirst) {
+        expectProtocolFeeRecipientUpdate(f, replacement);
+    }
+    val paid = cursor.executeAllRemaining();
+    cursor.close();
+    if (!updateFirst) {
+        expectProtocolFeeRecipientUpdate(f, replacement);
+    }
+    expect(paid).toHaveSuccessfulTx<ForwardProtocolFee>({
+        from: f.vault.address,
+        to: f.feeRelay.address,
+    });
+    expect(paid).toHaveTx({ from: f.feeRelay.address, to: paidTo, value: PROTOCOL_FEE });
+    expectCommentTransfers(paid, f.feeRelay.address, paidTo, "Protocol fees".literalSlice(), 1);
+    expect(testing.getAccountBalance(unpaid)).toEqual(unpaidBefore);
+    val lease = RentalLease.fromAddress(f.vault.vaultRuntime().current!.load().lease);
+    val finished = protocolFinish(f, lease);
+    expect(
+        finished.findTransaction({ from: f.vault.address, to: f.feeRelay.address }),
+    ).toEqual(null);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_OWNER_PRICE);
+}
+
+get fun `test protocol fee uses the new recipient when the update reaches the relay first`() {
+    protocolFeeRecipientDuringTransfer(true);
+}
+
+get fun `test protocol fee uses the old recipient when the transfer reaches the relay first`() {
+    protocolFeeRecipientDuringTransfer(false);
+}
+
+get fun `test active relay rejection restores the exact protocol fee and permits return`() {
+    val f = protocolSetup();
+    val recipientBefore = testing.getAccountBalance(f.fees.address);
+    val relayBefore = testing.getAccountBalance(f.feeRelay.address);
+    val cursor = beginProtocolFeeTransfer(f);
+    val lease = RentalLease.fromAddress(f.vault.vaultRuntime().current!.load().lease);
+    val original = testing.getConfig();
+    var updated = original;
+    var gas = updated.getGasPrices(BASECHAIN);
+    gas.other.gasPrice = gas.other.gasPrice * 21 / 20;
+    updated.setGasPrices(gas, BASECHAIN);
+    expect(testing.setConfig(updated)).toBeTrue();
+
+    val bounced = cursor.executeAllRemaining();
+    cursor.close();
+    expect(testing.setConfig(original)).toBeTrue();
+    expect(bounced).toHaveFailedTx<ForwardProtocolFee>({
+        to: f.feeRelay.address,
+        exitCode: ProtocolErrors.InsufficientBudget,
+    });
+    expect(bounced).toHaveSuccessfulTx({ from: f.feeRelay.address, to: f
+            .vault
+            .address, bounced: true });
+    expect(testing.isDeployed(f.feeRelay.address)).toBeTrue();
+    expect(testing.getAccountBalance(f.feeRelay.address)).toEqual(relayBefore);
+    expect(testing.getAccountBalance(f.fees.address)).toEqual(recipientBefore);
+    expect(f.vault.vaultMoney().ownerDue).toEqual(PROTOCOL_PRICE);
+    expectVaultSolvent(f);
+    protocolFinish(f, lease);
+    expect(
+        f.vault.sendWithdrawProfit(f.owner, 1, { value: accountingBudget() }),
+    ).toHaveTx({ from: f.vault.address, to: f.owner, value: PROTOCOL_PRICE });
+    expect(f.vault.vaultMoney().ownerDue).toEqual(0);
+}
+
+fun expectRejectedProtocolFeeCommand(
+    relay: ProtocolFeeRelay,
+    sender: address,
+    body: cell,
+    value: coins,
+    exitCode: int,
+) {
+    val balance = testing.getAccountBalance(relay.address);
+    val config = relay.feeRelayInfo().toCell().hash();
+    val trace = relay.sendAny(sender, body, { value, bounce: true });
+    expect(trace).toHaveFailedTx({ to: relay.address, exitCode });
+    expect(trace.at(0).outMessages.size()).toEqual(1);
+    expect(trace).toHaveTx({ from: relay.address, to: sender, bounced: true });
+    expect(testing.getAccountBalance(relay.address)).toEqual(balance);
+    expect(relay.feeRelayInfo().toCell().hash()).toEqual(config);
+}
+
+get fun `test protocol fee relay rejects invalid commands without spending funds or changing recipient`() {
+    val f = protocolSetup();
+    val relay = f.feeRelay;
+    val admin = f.feeAdmin.address;
+    val adminBudget = relay.minimumValue(0x52450002);
+    expectRejectedProtocolFeeCommand(
+        relay,
+        admin,
+        beginCell().storeUint(1, 1).endCell(),
+        adminBudget,
+        ProtocolErrors.UnknownMessage,
+    );
+    expectRejectedProtocolFeeCommand(
+        relay,
+        admin,
+        beginCell().storeUint(0xffffffff, 32).endCell(),
+        adminBudget,
+        ProtocolErrors.UnknownMessage,
+    );
+    expectRejectedProtocolFeeCommand(
+        relay,
+        admin,
+        beginCell().storeUint(0x52450002, 32).endCell(),
+        adminBudget,
+        9,
+    );
+    expectRejectedProtocolFeeCommand(
+        relay,
+        f.bob.address,
+        ForwardProtocolFee {
+            amount: 0,
+            refundTo: f.bob.address,
+        }.toCell(),
+        relay.minimumValue(0x52450001),
+        ProtocolErrors.InvalidTerms,
+    );
+    expectRejectedProtocolFeeCommand(
+        relay,
+        admin,
+        SetProtocolFeeRecipient { recipient: f.bob.address }.toCell(),
+        adminBudget - 1,
+        ProtocolErrors.InsufficientBudget,
+    );
 }

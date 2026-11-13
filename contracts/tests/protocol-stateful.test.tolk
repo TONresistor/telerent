@@ -120,7 +120,7 @@ get fun `test stateful mixed rental sequences preserve custody solvency and cred
     val f = protocolSetup();
     sequenceAbort(f, f.alice.address, 810001);
     var active: RentalLease? = protocolStart(f, f.bob.address, 810002);
-    var ownerDue: coins = PROTOCOL_PRICE;
+    var ownerDue: coins = PROTOCOL_OWNER_PRICE;
     var aliceDue: coins = PROTOCOL_PRICE;
     var bobDue: coins = 0;
     var sequence: uint64 = 2;
@@ -140,7 +140,7 @@ get fun `test stateful mixed rental sequences preserve custody solvency and cred
         val phase = f.vault.vaultRuntime().phase;
         if (action == 0 && active == null && phase == VaultPhase.Ready) {
             active = protocolStart(f, caller, (820000 + step) as uint256);
-            ownerDue += modelPrice;
+            ownerDue += modelPrice - modelPrice / 50;
             activeDuration = modelDuration;
             modelPhase = VaultPhase.Active;
             sequence += 1;

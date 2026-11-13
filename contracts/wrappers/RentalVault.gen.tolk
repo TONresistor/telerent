@@ -405,6 +405,10 @@ fun RentalVault.vaultMoney(self): VaultMoney {
     return net.runGetMethod(self.address, "vaultMoney");
 }
 
+fun RentalVault.protocolFeeInfo(self): ProtocolFeeInfo {
+    return net.runGetMethod(self.address, "protocolFeeInfo");
+}
+
 fun RentalVault.cycleReceipt(self, sequence: uint64): VaultCycle? {
     return net.runGetMethod(self.address, "cycleReceipt", [sequence]);
 }
