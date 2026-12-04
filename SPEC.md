@@ -9,6 +9,7 @@ Deposit once, rent repeatedly. Any compatible app can use the protocol without a
 | `RentalFactory` | Creates vaults and records their registration. |
 | `RentalVault` | Holds one NFT between rentals and keeps payment credits and rental history. |
 | `RentalLease` | Holds the NFT for one rental under fixed terms. |
+| `ProtocolFeeRelay` | Forwards protocol fees from vaults to the configured recipient. |
 
 The contracts expose no upgrade method.
 
@@ -58,7 +59,11 @@ The daily price is positive, and `1 <= minDays <= maxDays <= 49710`. Up to three
 
 ## Payments
 
-The vault holds the rental price. Confirmed activation credits the owner. A confirmed abort before activation credits the renter.
+The vault holds the quoted rental price. On confirmed activation, it deducts 2% of the quote, rounded down to the nearest nanoton, and credits the rest to the owner. A confirmed abort before activation credits the full quote to the renter.
+
+The vault sends any nonzero fee to its configured `ProtocolFeeRelay`. The relay pays the current recipient with the comment `Protocol fees` and returns unused forwarding funds to the renter. If the relay call bounces, the vault adds the recoverable fee amount to the owner's credit.
+
+Only the relay admin can call `SetProtocolFeeRecipient`. The change applies to fees processed after the update, including fees from vaults already linked to the relay. Read `RentalVault.protocolFeeInfo()` for the relay address and rate, and `ProtocolFeeRelay.feeRelayInfo()` for the current recipient and admin.
 
 Anyone can fund these payouts:
 
@@ -74,7 +79,7 @@ User payouts carry standard text comments: `Rent profit`, `Rent refund`, `Rent c
 
 ## Funding and refunds
 
-Read `RentalVault.minimumValue(opcode, days)` for required funding, including the selected total for `Rent`.
+Read `RentalVault.minimumValue(opcode, days)` for required funding. For `Rent`, it includes the quoted price and the operating budget, including fee forwarding.
 For `Rent`, `days = 0` selects `minDays`. Other vault operations ignore `days`.
 `RentalFactory` and `RentalLease` expose `minimumValue(opcode)`.
 Quotes follow network fees and operation state.
@@ -126,5 +131,3 @@ A missing NFT return notification requires funded recovery.
 Without rental history, emergency return waits until `startDeadline + duration`.
 Here, `startDeadline` is reservation time + 120 seconds. This unconfirmed recovery retains its recovery reserve and does not self-delete.
 Restoring NFT custody cannot reconstruct erased credits or recover spent fees.
-
-[Message schemas](contracts/src/shared/messages.tolk). [Setup, connector usage and tests](README.md).
